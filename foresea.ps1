@@ -33,3 +33,4 @@ try {
     Write-Host "Comando '$Acao' nao encontrado no repositorio." -ForegroundColor Red
     Start-Sleep -Seconds 3
 }
+
