@@ -174,3 +174,4 @@ $DuracaoSeg = [Math]::Round(((Get-Date) - $InicioExecucao).TotalSeconds, 2)
 Write-Host "`nAjuste de desempenho concluido em ${DuracaoSeg}s! -->> TI FORESEA N2 <<--" -ForegroundColor Green
 Write-Host "Relatorio salvo em : $CaminhoLog" -ForegroundColor White
 Read-Host "`nPressione ENTER para voltar ao terminal"
+
