@@ -1,18 +1,16 @@
 param([string]$Acao)
 
-# Solicita elevacao de Administrador automaticamente
-if (!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/magalrj/Foresea/main/foresea.ps1'))) '$Acao'`"" -Verb RunAs
-    exit
-}
-
 $BaseUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
+
+# Identifica apenas o contexto atual da sessao sem solicitar UAC
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$NivelTexto = if ($IsAdmin) { "MODO ADMINISTRADOR" } else { "MODO USUARIO PADRAO" }
 
 # Se nao passar nenhum parametro, exibe o menu
 if ([string]::IsNullOrWhiteSpace($Acao)) {
     Clear-Host
-    Write-Host "=== TI FORESEA N2 - PAINEL DE CORRECOES ===" -ForegroundColor Cyan
-    Write-Host "[1] Reparo de Rede Wi-Fi"
+    Write-Host "=== TI FORESEA N2 - PAINEL DE CORRECOES ($NivelTexto) ===" -ForegroundColor Cyan
+    Write-Host "[1] Reparo de Rede Wi-Fi (Requer Admin)"
     Write-Host "[2] Limpeza Alta Performance"
     Write-Host "[3] Ajuste de Desempenho"
     Write-Host "[4] Instalacao de AVD"
@@ -27,7 +25,7 @@ if ([string]::IsNullOrWhiteSpace($Acao)) {
     }
 }
 
-# Executa o script correspondente direto da nuvem
+# Executa o script correspondente direto da nuvem no mesmo contexto da sessao atual
 try {
     irm "$BaseUrl/$Acao.ps1" | iex
 } catch {
