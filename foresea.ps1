@@ -1,6 +1,7 @@
 param([string]$Acao)
 
 $BaseUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
+$AvdUrl  = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts/avd.ps1"
 
 # Identifica apenas o contexto atual da sessao sem solicitar UAC
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -25,10 +26,13 @@ if ([string]::IsNullOrWhiteSpace($Acao)) {
     }
 }
 
+# Define a URL de destino (rota dedicada para AVD ou padrao da pasta scripts)
+$TargetUrl = if ($Acao -eq "avd") { $AvdUrl } else { "$BaseUrl/$Acao.ps1" }
+
 # Executa o script correspondente direto da nuvem no mesmo contexto da sessao atual
 try {
-    irm "$BaseUrl/$Acao.ps1" | iex
+    irm $TargetUrl | iex
 } catch {
-    Write-Host "Comando '$Acao' nao encontrado no repositorio ($BaseUrl/$Acao.ps1)." -ForegroundColor Red
+    Write-Host "Comando '$Acao' nao encontrado no repositorio ($TargetUrl)." -ForegroundColor Red
     Start-Sleep -Seconds 3
 }
