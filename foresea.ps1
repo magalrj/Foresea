@@ -15,11 +15,13 @@ if ([string]::IsNullOrWhiteSpace($Acao)) {
     Write-Host " Reparo de Rede Wi-Fi"
     Write-Host " Limpeza Alta Performance"
     Write-Host " Ajuste de Desempenho"
+    Write-Host " Instalacao de AVD"
     $Opcao = Read-Host "`nEscolha uma opcao"
     switch ($Opcao) {
         "1" { $Acao = "reparo_rede" }
         "2" { $Acao = "limpeza" }
         "3" { $Acao = "desempenho" }
+        "4" { $Acao = "avd" }
         default { exit }
     }
 }
