@@ -1,166 +1,126 @@
 #Requires -Version 5.1
-<#
-.SYNOPSIS
-    Instalacao e padronizacao do Windows App (AVD Foresea) - Modulo scripts/avd.ps1
-.DESCRIPTION
-    Executado via controlador foresea.ps1.
-    1. Verifica se o Windows App (MicrosoftCorporationII.Windows365) esta instalado.
-    2. Instala via winget ou pacote oficial da Microsoft (go.microsoft.com/fwlink/?linkid=2262633) caso ausente.
-    3. Grava o padrao de video (Dispositivos > Desktop Virtual > Exibicao unica / Ajustar sessao a janela).
-    4. Cria o atalho 'AVD Foresea' na Area de Trabalho com icone de Conexao Remota (mstsc.exe,0).
-    5. Abre o Windows App e finaliza.
-#>
-
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 
-Write-Host "=== TI FORESEA N2 - INSTALACAO E PADRONIZACAO AVD (WINDOWS APP) ===" -ForegroundColor Cyan
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$ModoExecucao = if ($IsAdmin) { "Administrador" } else { "Usuario Padrao (Sem UAC)" }
 
-# ==============================================================================
-# 1. VERIFICACAO DE INSTALACAO DO WINDOWS APP
-# ==============================================================================
-function Get-WindowsAppInfo {
+Write-Host "=== TI FORESEA N2 - INSTALACAO E PADRONIZACAO AVD ($ModoExecucao) ===" -ForegroundColor Cyan
+
+function Get-WindowsAppStatus {
     $pkgName   = "MicrosoftCorporationII.Windows365"
     $defaultId = "MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365"
 
-    $pkg = Get-AppxPackage -AllUsers -Name $pkgName -ErrorAction SilentlyContinue | Select-Object -First 1
+    $pkg = if ($IsAdmin) {
+        Get-AppxPackage -AllUsers -Name $pkgName -ErrorAction SilentlyContinue | Select-Object -First 1
+    } else {
+        $null
+    }
+
     if (-not $pkg) {
         $pkg = Get-AppxPackage -Name $pkgName -ErrorAction SilentlyContinue | Select-Object -First 1
     }
 
-    $prov = Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -eq $pkgName } |
-        Select-Object -First 1
+    $startApp = Get-StartApps -ErrorAction SilentlyContinue | Where-Object {
+        $_.AppID -like "*Windows365*" -or $_.Name -eq "Windows App"
+    } | Select-Object -First 1
 
-    $appId = if ($pkg) { "$($pkg.PackageFamilyName)!Windows365" } else { $defaultId }
+    $appIdFinal = if ($startApp) { $startApp.AppID } elseif ($pkg) { "$($pkg.PackageFamilyName)!Windows365" } else { $defaultId }
 
     return [PSCustomObject]@{
-        Instalado = [bool]($pkg -or $prov)
-        AppID     = $appId
-        Versao    = if ($pkg) { $pkg.Version } elseif ($prov) { $prov.Version } else { "Nao instalado" }
+        Instalado = [bool]($pkg -or $startApp)
+        AppID     = $appIdFinal
+        Versao    = if ($pkg) { $pkg.Version } else { "Nao instalado" }
     }
 }
 
-Write-Host "[1/4] Verificando presenca do Windows App na estacao..." -ForegroundColor Yellow
-$appInfo = Get-WindowsAppInfo
+Write-Host "[1/4] Verificando se o Windows App (AVD) ja esta instalado..." -ForegroundColor Yellow
+$appStatus = Get-WindowsAppStatus
 
-# ==============================================================================
-# 2. INSTALACAO AUTOMATICA CASO AUSENTE (WINGET OU DOWNLOAD DIRETO MICROSOFT)
-# ==============================================================================
-if (-not $appInfo.Instalado) {
-    Write-Host "[INFO] Windows App nao encontrado. Iniciando instalacao..." -ForegroundColor Cyan
-
-    # Tentativa 1: winget
+if (-not $appStatus.Instalado) {
+    Write-Host "[INFO] Windows App nao encontrado. Tentando via winget..." -ForegroundColor Cyan
     $winget = Get-Command -Name "winget.exe" -ErrorAction SilentlyContinue
     if ($winget) {
-        Write-Host "[INFO] Tentando instalacao silenciosa via winget..."
         & $winget.Source install --id "9N1F85V9T8BN" --source msstore --accept-package-agreements --accept-source-agreements --silent | Out-Null
         Start-Sleep -Seconds 4
-        $appInfo = Get-WindowsAppInfo
+        $appStatus = Get-WindowsAppStatus
     }
 
-    # Tentativa 2: Download oficial direto da Microsoft (caso Store/winget esteja restrito)
-    if (-not $appInfo.Instalado) {
-        Write-Host "[INFO] Baixando pacote oficial do Windows App direto da Microsoft..."
-        $tempDir  = "C:\Temp\AVD_Setup"
-        $msixPath = Join-Path -Path $tempDir -ChildPath "WindowsApp.msixbundle"
-
-        if (-not (Test-Path -LiteralPath $tempDir)) {
-            New-Item -Path $tempDir -ItemType Directory -Force | Out-Null
-        }
-
-        try {
+    if (-not $appStatus.Instalado) {
+        if ($IsAdmin) {
+            $tempDir  = "C:\Temp\AVD_Setup"
+            $msixPath = Join-Path -Path $tempDir -ChildPath "WindowsApp.msixbundle"
+            if (-not (Test-Path -LiteralPath $tempDir)) { New-Item -Path $tempDir -ItemType Directory -Force | Out-Null }
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2262633" -OutFile $msixPath -UseBasicParsing -ErrorAction Stop
-
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2262633" -OutFile $msixPath -UseBasicParsing
             if (Test-Path -LiteralPath $msixPath) {
-                Add-AppxProvisionedPackage -Online -PackagePath $msixPath -SkipLicense -ErrorAction SilentlyContinue | Out-Null
-                Add-AppxPackage -Path $msixPath -ErrorAction SilentlyContinue | Out-Null
+                Add-AppxProvisionedPackage -Online -PackagePath $msixPath -SkipLicense | Out-Null
+                Add-AppxPackage -Path $msixPath | Out-Null
                 Start-Sleep -Seconds 3
-                $appInfo = Get-WindowsAppInfo
+                $appStatus = Get-WindowsAppStatus
             }
-        }
-        catch {
-            Write-Host "[AVISO] Falha no download direto: $($_.Exception.Message)" -ForegroundColor Red
+        } else {
+            Write-Host "[INFO] Abrindo pagina oficial do Windows App na Microsoft Store..." -ForegroundColor Cyan
+            Start-Process -FilePath "explorer.exe" -ArgumentList "ms-windows-store://pdp/?productid=9N1F85V9T8BN"
         }
     }
 }
 
-if ($appInfo.Instalado) {
-    Write-Host "[OK] Windows App pronto (Versao: $($appInfo.Versao))." -ForegroundColor Green
-}
-else {
-    Write-Host "[AVISO] Nao foi possivel concluir a instalacao automatica. Verifique a conexao com a internet." -ForegroundColor Red
+if ($appStatus.Instalado) {
+    Write-Host "[OK] Windows App pronto (Versao: $($appStatus.Versao))." -ForegroundColor Green
+} else {
+    Write-Host "[AVISO] Windows App aguardando conclusao. Atalho sera preparado." -ForegroundColor Yellow
 }
 
-# ==============================================================================
-# 3. GRAVACAO DO PADRAO DE CONFIGURACOES (DISPOSITIVOS > DESKTOP VIRTUAL)
-# ==============================================================================
-Write-Host "[2/4] Aplicando padrao de configuracoes Foresea..." -ForegroundColor Yellow
-
-$foreseaDir = "C:\ProgramData\Foresea\AVD"
-if (-not (Test-Path -LiteralPath $foreseaDir)) {
-    New-Item -Path $foreseaDir -ItemType Directory -Force | Out-Null
-}
+Write-Host "[2/4] Gravando padrao de configuracoes (Dispositivos > Desktop Virtual > Exibir)..." -ForegroundColor Yellow
+$baseConfigDir = if ($IsAdmin) { "C:\ProgramData\Foresea\AVD" } else { Join-Path -Path $env:LOCALAPPDATA -ChildPath "Foresea\AVD" }
+if (-not (Test-Path -LiteralPath $baseConfigDir)) { New-Item -Path $baseConfigDir -ItemType Directory -Force | Out-Null }
 
 $padraoConfig = [ordered]@{
-    AbaPrincipal                     = "Dispositivos"
-    Recurso                          = "Desktop Virtual"
-    UsarConfiguracoesPadrao          = $false
-    ConfiguracoesDeVideo             = [ordered]@{
+    AbaPrincipal            = "Dispositivos"
+    Recurso                 = "Desktop Virtual"
+    UsarConfiguracoesPadrao = $false
+    ConfiguracoesDeVideo    = [ordered]@{
         ExibirConfiguracao           = "Exibicao unica"
         IniciarEmTelaCheia           = $false
         AjustarSessaoAJanela         = $true
         AtualizarResolucaoAoRedimens = $true
     }
-    AtualizadoEm                     = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
-    ExecutadoPor                     = "$env:USERDOMAIN\$env:USERNAME"
+    AtualizadoEm            = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    Usuario                 = "$env:USERDOMAIN\$env:USERNAME"
 }
 
-$padraoConfig | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $foreseaDir "avd-desktop-config.json") -Encoding UTF8
+$padraoConfig | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path -Path $baseConfigDir -ChildPath "avd-desktop-config.json") -Encoding UTF8
 
-# Ajuste de compatibilidade RDP no perfil atual
 $rdpReg = "HKCU:\Software\Microsoft\Terminal Server Client"
-if (-not (Test-Path -LiteralPath $rdpReg)) {
-    New-Item -Path $rdpReg -Force | Out-Null
-}
+if (-not (Test-Path -LiteralPath $rdpReg)) { New-Item -Path $rdpReg -Force | Out-Null }
 New-ItemProperty -Path $rdpReg -Name "SmartSizing" -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $rdpReg -Name "UseMultimon" -Value 0 -PropertyType DWord -Force | Out-Null
+Write-Host "[OK] Padrao registrado em: $baseConfigDir" -ForegroundColor Green
 
-Write-Host "[OK] Padrao registrado com sucesso." -ForegroundColor Green
-
-# ==============================================================================
-# 4. CRIACAO DO ATALHO 'AVD Foresea' NA AREA DE TRABALHO
-# ==============================================================================
 Write-Host "[3/4] Criando atalho 'AVD Foresea' na Area de Trabalho..." -ForegroundColor Yellow
-
-$publicDesktop = [Environment]::GetFolderPath("CommonDesktopDirectory")
-$shortcutPath  = Join-Path -Path $publicDesktop -ChildPath "AVD Foresea.lnk"
+$desktopDestino = if ($IsAdmin) { [Environment]::GetFolderPath("CommonDesktopDirectory") } else { [Environment]::GetFolderPath("Desktop") }
+$shortcutPath = Join-Path -Path $desktopDestino -ChildPath "AVD Foresea.lnk"
 
 $wshShell = New-Object -ComObject WScript.Shell
 $shortcut = $wshShell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath       = "explorer.exe"
-$shortcut.Arguments        = "shell:AppsFolder\$($appInfo.AppID)"
+$shortcut.Arguments        = "shell:AppsFolder\$($appStatus.AppID)"
 $shortcut.WorkingDirectory = $env:USERPROFILE
 
 $mstscExe = Join-Path -Path $env:SystemRoot -ChildPath "System32\mstsc.exe"
-if (Test-Path -LiteralPath $mstscExe) {
-    $shortcut.IconLocation = "$mstscExe,0"
-}
+if (Test-Path -LiteralPath $mstscExe) { $shortcut.IconLocation = "$mstscExe,0" }
 
 $shortcut.Description = "AVD Foresea - Dispositivos > Desktop Virtual (Exibicao unica | Ajustar sessao a janela | Atualizar resolucao ao redimensionar)"
 $shortcut.Save()
 
 Start-Process -FilePath "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden
-Write-Host "[OK] Atalho 'AVD Foresea' criado em: $shortcutPath" -ForegroundColor Green
+Write-Host "[OK] Atalho criado em: $shortcutPath" -ForegroundColor Green
 
-# ==============================================================================
-# 5. INICIALIZACAO DO WINDOWS APP E FINALIZACAO
-# ==============================================================================
 Write-Host "[4/4] Iniciando Windows App..." -ForegroundColor Yellow
-if ($appInfo.Instalado) {
-    Start-Process -FilePath "explorer.exe" -ArgumentList "shell:AppsFolder\$($appInfo.AppID)"
+if ($appStatus.Instalado) {
+    Start-Process -FilePath "explorer.exe" -ArgumentList "shell:AppsFolder\$($appStatus.AppID)"
 }
 
-Write-Host "Instalacao e configuracao do AVD concluidas! -->> TI FORESEA N2 <<--" -ForegroundColor Green
+Write-Host "Operacao concluida com sucesso! -->> TI FORESEA N2 <<--" -ForegroundColor Green
 Start-Sleep -Seconds 2
