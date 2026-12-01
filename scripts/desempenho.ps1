@@ -6,8 +6,8 @@
     Avalia uptime, uso de RAM, espaco em disco e informacoes de hardware/CPU,
     aplica ajustes seguros de desempenho (plano de energia na tomada quando disponivel,
     configuracao dos Efeitos Visuais em modo Personalizar conforme padrao definido e
-    atualizacao de cache visual via ie4uinit), exibe orientacoes para o usuario/tecnico
-    e salva um relatorio de desempenho em C:\Temp.
+    atualizacao de cache visual via SystemParametersInfo / ie4uinit), exibe orientacoes
+    para o usuario/tecnico e salva um relatorio de desempenho em C:\Temp.
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -82,40 +82,74 @@ else {
 }
 
 # ==============================================================================
-# 3. EFEITOS VISUAIS (PADRAO 'PERSONALIZAR' CONFORME IMAGEM DE REFERENCIA)
+# 3. EFEITOS VISUAIS (PADRAO 'PERSONALIZAR' CONFORME PRINT 2)
 # ==============================================================================
 Write-Host "[3/4] Aplicando configuracao 'Personalizar' nos Efeitos Visuais..." -ForegroundColor Yellow
 
-$DesktopReg     = "HKCU:\Control Panel\Desktop"
-$ExplorerVisReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
 
-if (-not (Test-Path -LiteralPath $ExplorerVisReg)) {
-    New-Item -Path $ExplorerVisReg -Force | Out-Null
+public class NativeVisualEffects {
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    public static extern bool SystemParametersInfo(int uAction, int uParam, IntPtr lpvParam, int fuWinIni);
+}
+"@ -ErrorAction SilentlyContinue
+
+$DesktopReg      = "HKCU:\Control Panel\Desktop"
+$ExplorerVisReg  = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"
+$ExplorerAdvReg  = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+$TaskbarThumbReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"
+
+foreach ($regPath in @($ExplorerVisReg, $ExplorerAdvReg, $TaskbarThumbReg)) {
+    if (-not (Test-Path -LiteralPath $regPath)) {
+        New-Item -Path $regPath -Force | Out-Null
+    }
 }
 
-# Modo 3 = Personalizar no Explorer\VisualEffects
+# 3 = Personalizar
 New-ItemProperty -Path $ExplorerVisReg -Name "VisualFXSetting" -Value 3 -PropertyType DWord -Force | Out-Null
 
-# Mascara UserPreferencesMask: mantem Peek, rolagem suave de listagem,
-# fontes suaves/cantos arredondados e sombras de icones ativos, desativando
-# animacoes e sombras de janela/ponteiro que pesam na interface.
-$MaskBytes = [byte[]]@(0x12, 0x00, 0x00, 0x80, 0x10, 0x00, 0x00, 0x00)
+# Mascara de efeitos visuais alinhada ao padrao Personalizar (sem animacoes de janela/menu/sombra de ponteiro,
+# mantendo Peek, rolagem suave de listagem, fontes suaves e sombras de rotulos de icones)
+$MaskBytes = [byte[]]@(0x12, 0x03, 0x00, 0x80, 0x10, 0x00, 0x00, 0x00)
 Set-ItemProperty -Path $DesktopReg -Name "UserPreferencesMask" -Value $MaskBytes -Type Binary -Force
 
-# Miniaturas em vez de icones (0 = habilitado, 1 = desabilitado)
-$ExplorerAdvReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
-New-ItemProperty -Path $ExplorerAdvReg -Name "IconsOnly" -Value 0 -PropertyType DWord -Force | Out-Null
+# Desativa animacoes de janela e fontes/sombras extras via registro do usuario
+Set-ItemProperty -Path "$DesktopReg\WindowMetrics" -Name "MinAnimate" -Value "0" -Force
+Set-ItemProperty -Path $DesktopReg -Name "FontSmoothing" -Value "2" -Force
+Set-ItemProperty -Path $DesktopReg -Name "FontSmoothingType" -Value 2 -Type DWord -Force
+Set-ItemProperty -Path $DesktopReg -Name "DragFullWindows" -Value "0" -Force
 
-# Salvar visualizacoes de miniaturas da barra de tarefas (0 = habilitado)
-$TaskbarThumbReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"
-if (-not (Test-Path -LiteralPath $TaskbarThumbReg)) {
-    New-Item -Path $TaskbarThumbReg -Force | Out-Null
-}
+# Miniaturas em vez de icones (0 = habilitado) e visualizacoes da barra de tarefas (3 = habilitado)
+New-ItemProperty -Path $ExplorerAdvReg -Name "IconsOnly" -Value 0 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $ExplorerAdvReg -Name "ListviewAlphaSelect" -Value 0 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $ExplorerAdvReg -Name "ListviewShadow" -Value 1 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $ExplorerAdvReg -Name "TaskbarAnimations" -Value 0 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $TaskbarThumbReg -Name "NumThumbnails" -Value 3 -PropertyType DWord -Force | Out-Null
 
-# Atualiza parametros do sistema e cache visual
+# Notifica o Windows sobre mudanca de parametros (SPIF_UPDATEINIFILE = 0x01, SPIF_SENDCHANGE = 0x02)
+$SPIF_SEND = 0x03
+$SPI_SETFONTSMOOTHING     = 0x004B
+$SPI_SETFONTSMOOTHINGTYPE = 0x200B
+$SPI_SETDRAGFULLWINDOWS   = 0x0025
+
+[NativeVisualEffects]::SystemParametersInfo($SPI_SETFONTSMOOTHING, 1, [IntPtr]::Zero, $SPIF_SEND) | Out-Null
+[NativeVisualEffects]::SystemParametersInfo($SPI_SETFONTSMOOTHINGTYPE, 0, [IntPtr]::new(2), $SPIF_SEND) | Out-Null
+[NativeVisualEffects]::SystemParametersInfo($SPI_SETDRAGFULLWINDOWS, 0, [IntPtr]::Zero, $SPIF_SEND) | Out-Null
+
 Start-Process -FilePath "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden
-Write-Host "  [OK] Efeitos Visuais configurados em modo 'Personalizar'." -ForegroundColor Green
+
+Write-Host "  [OK] Parametros de Efeitos Visuais gravados e notificados ao Windows." -ForegroundColor Green
+$respExplorer = Read-Host "  Deseja reiniciar o Windows Explorer agora para atualizar a tela de Efeitos Visuais? (S/N)"
+if ($respExplorer -match '^[Ss]$') {
+    Stop-Process -Name "explorer" -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    if (-not (Get-Process -Name "explorer" -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath "explorer.exe"
+    }
+    Write-Host "  [OK] Windows Explorer reiniciado." -ForegroundColor Green
+}
 
 $AlertaReinicio = if ($Uptime.Days -ge 7) {
     "RECOMENDADO: Uptime de $($Uptime.Days) dias. Reiniciar a estacao ajuda a liberar RAM e renovar processos."
@@ -174,4 +208,3 @@ $DuracaoSeg = [Math]::Round(((Get-Date) - $InicioExecucao).TotalSeconds, 2)
 Write-Host "`nAjuste de desempenho concluido em ${DuracaoSeg}s! -->> TI FORESEA N2 <<--" -ForegroundColor Green
 Write-Host "Relatorio salvo em : $CaminhoLog" -ForegroundColor White
 Read-Host "`nPressione ENTER para voltar ao terminal"
-
