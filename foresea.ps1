@@ -23,7 +23,6 @@ function Get-ForeseaModuleLocalPath {
         [string]$ScriptName
     )
 
-    # Em execucoes via Invoke-Expression / memoria, $PSScriptRoot pode vir vazio ou nulo
     $BaseDir = $PSScriptRoot
     if ([string]::IsNullOrWhiteSpace($BaseDir) -and -not [string]::IsNullOrWhiteSpace($PSCommandPath)) {
         $BaseDir = Split-Path -Parent -Path $PSCommandPath
@@ -79,7 +78,7 @@ do {
     Write-Host " [2] Limpeza de Temporarios e Cache" -ForegroundColor White
     Write-Host " [3] Ajuste de Desempenho e Energia" -ForegroundColor White
     Write-Host " [4] Configuracao AVD / RemoteApp" -ForegroundColor White
-    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2) (Requer Admin)" -ForegroundColor White
+    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2)" -ForegroundColor White
     Write-Host " [0] Sair" -ForegroundColor Yellow
     Write-Host "==========================================================" -ForegroundColor Cyan
 
