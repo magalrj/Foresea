@@ -78,7 +78,7 @@ do {
     Write-Host " [2] Limpeza de Temporarios e Cache" -ForegroundColor White
     Write-Host " [3] Ajuste de Desempenho e Energia" -ForegroundColor White
     Write-Host " [4] Configuracao AVD / RemoteApp" -ForegroundColor White
-    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2)" -ForegroundColor White
+    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2) (Requer Admin)" -ForegroundColor White
     Write-Host " [0] Sair" -ForegroundColor Yellow
     Write-Host "==========================================================" -ForegroundColor Cyan
 
