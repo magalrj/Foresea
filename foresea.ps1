@@ -1,38 +1,77 @@
-param([string]$Acao)
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Painel Central de Suporte Field Service N2 - foresea.ps1
+.DESCRIPTION
+    Menu interativo para execucao padronizada dos modulos de suporte TI Foresea N2:
+    [1] Reparo de Rede Wi-Fi (Requer Admin)
+    [2] Limpeza de Temporarios e Cache
+    [3] Ajuste de Desempenho e Energia
+    [4] Configuracao AVD / RemoteApp
+    [5] Correcao Teclado Tecla "?" (ABNT2)
+#>
 
-$BaseUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
-$AvdUrl  = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts/avd.ps1"
+$ErrorActionPreference = 'Continue'
+$ProgressPreference    = 'SilentlyContinue'
 
-# Identifica apenas o contexto atual da sessao sem solicitar UAC
-$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$NivelTexto = if ($IsAdmin) { "MODO ADMINISTRADOR" } else { "MODO USUARIO PADRAO" }
+# Base URL do repositorio (altere para o endpoint interno/Azure Repos quando migrar)
+$BaseRepoUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
 
-# Se nao passar nenhum parametro, exibe o menu
-if ([string]::IsNullOrWhiteSpace($Acao)) {
-    Clear-Host
-    Write-Host "=== TI FORESEA N2 - PAINEL DE CORRECOES ($NivelTexto) ===" -ForegroundColor Cyan
-    Write-Host "[1] Reparo de Rede Wi-Fi (Requer Admin)"
-    Write-Host "[2] Limpeza Alta Performance"
-    Write-Host "[3] Ajuste de Desempenho"
-    Write-Host "[4] Instalacao de AVD"
-    Write-Host "[0] Sair"
-    $Opcao = Read-Host "`nEscolha uma opcao"
-    switch ($Opcao) {
-        "1" { $Acao = "reparo_rede" }
-        "2" { $Acao = "limpeza" }
-        "3" { $Acao = "desempenho" }
-        "4" { $Acao = "avd" }
-        default { exit }
+function Invoke-ForeseaModule {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ScriptName
+    )
+
+    $LocalPath = Join-Path -Path $PSScriptRoot -ChildPath "scripts\$ScriptName"
+    if ($PSScriptRoot -and (Test-Path -LiteralPath $LocalPath)) {
+        & $LocalPath
+        return
+    }
+
+    $RemoteUrl = "$BaseRepoUrl/$ScriptName"
+    try {
+        Write-Host "`nCarregando modulo '$ScriptName'..." -ForegroundColor Cyan
+        $Code = Invoke-RestMethod -Uri $RemoteUrl -Method Get -ErrorAction Stop
+        Invoke-Expression $Code
+    }
+    catch {
+        Write-Host "[ERRO] Falha ao carregar '$ScriptName': $($_.Exception.Message)" -ForegroundColor Red
+        Read-Host "`nPressione ENTER para voltar ao menu"
     }
 }
 
-# Define a URL de destino (rota dedicada para AVD ou padrao da pasta scripts)
-$TargetUrl = if ($Acao -eq "avd") { $AvdUrl } else { "$BaseUrl/$Acao.ps1" }
+do {
+    Clear-Host
+    $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $SessaoTexto = if ($IsAdmin) { "ADMINISTRADOR" } else { "USUARIO PADRAO" }
 
-# Executa o script correspondente direto da nuvem no mesmo contexto da sessao atual
-try {
-    irm $TargetUrl | iex
-} catch {
-    Write-Host "Comando '$Acao' nao encontrado no repositorio ($TargetUrl)." -ForegroundColor Red
-    Start-Sleep -Seconds 3
-}
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    Write-Host "            TI FORESEA N2 - PAINEL DE SUPORTE             " -ForegroundColor White
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    Write-Host " Estacao : $env:COMPUTERNAME | Usuario: $env:USERNAME" -ForegroundColor Gray
+    Write-Host " Sessao  : $SessaoTexto" -ForegroundColor Gray
+    Write-Host "----------------------------------------------------------" -ForegroundColor Cyan
+    Write-Host " [1] Reparo de Rede Wi-Fi (Requer Admin)" -ForegroundColor White
+    Write-Host " [2] Limpeza de Temporarios e Cache" -ForegroundColor White
+    Write-Host " [3] Ajuste de Desempenho e Energia" -ForegroundColor White
+    Write-Host " [4] Configuracao AVD / RemoteApp" -ForegroundColor White
+    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2)" -ForegroundColor White
+    Write-Host " [0] Sair" -ForegroundColor Yellow
+    Write-Host "==========================================================" -ForegroundColor Cyan
+
+    $Opcao = Read-Host "`nEscolha uma opcao"
+
+    switch ($Opcao) {
+        '1' { Invoke-ForeseaModule -ScriptName "reparo_rede.ps1" }
+        '2' { Invoke-ForeseaModule -ScriptName "limpeza.ps1" }
+        '3' { Invoke-ForeseaModule -ScriptName "desempenho.ps1" }
+        '4' { Invoke-ForeseaModule -ScriptName "avd.ps1" }
+        '5' { Invoke-ForeseaModule -ScriptName "correcao_teclado.ps1" }
+        '0' { Write-Host "Encerrando painel TI Foresea N2..." -ForegroundColor Cyan }
+        default {
+            Write-Host "Opcao invalida. Tente novamente." -ForegroundColor Red
+            Start-Sleep -Seconds 1
+        }
+    }
+} while ($Opcao -ne '0')
