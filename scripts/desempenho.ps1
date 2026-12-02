@@ -15,8 +15,42 @@ $ProgressPreference    = 'SilentlyContinue'
 
 $InicioExecucao = Get-Date
 $Hostname       = $env:COMPUTERNAME
-$Usuario        = "$env:USERDOMAIN\$env:USERNAME"
-$DataArquivo    = $InicioExecucao.ToString("yyyyMMdd_HHmmss")
+$UsuarioExec    = "$env:USERDOMAIN\$env:USERNAME"
+
+function Get-LoggedInWindowsUser {
+    try {
+        $ExplorerProc = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $ExplorerProc) {
+            $Owner = Invoke-CimMethod -InputObject $ExplorerProc -MethodName GetOwner -ErrorAction SilentlyContinue
+            if ($null -ne $Owner -and -not [string]::IsNullOrWhiteSpace($Owner.User)) {
+                $UserName = $Owner.User
+                $Domain   = $Owner.Domain
+                $FullName = if ([string]::IsNullOrWhiteSpace($Domain)) { $UserName } else { "$Domain\$UserName" }
+                return [PSCustomObject]@{
+                    Username = $UserName
+                    FullName = $FullName
+                }
+            }
+        }
+    }
+    catch { }
+
+    return [PSCustomObject]@{
+        Username = $env:USERNAME
+        FullName = $UsuarioExec
+    }
+}
+
+function Sanitize-FileNameSegment {
+    param([string]$Valor)
+    if ([string]::IsNullOrWhiteSpace($Valor)) { return "Desconhecido" }
+    return ($Valor -replace '[\\/:*?"<>|]', '_').Trim()
+}
+
+$UsuarioSessao = Get-LoggedInWindowsUser
+$Usuario       = $UsuarioSessao.FullName
+$HostLimpo     = Sanitize-FileNameSegment -Valor $Hostname
+$UsuarioLimpo  = Sanitize-FileNameSegment -Valor $UsuarioSessao.Username
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $ModoTexto = if ($IsAdmin) { "Administrador" } else { "Usuario Padrao (Sem UAC)" }
@@ -82,7 +116,7 @@ else {
 }
 
 # ==============================================================================
-# 3. EFEITOS VISUAIS (PADRAO 'PERSONALIZAR' CONFORME PRINT 2)
+# 3. EFEITOS VISUAIS (PADRAO 'PERSONALIZAR' CONFORME CONFIGURACAO SOLICITADA)
 # ==============================================================================
 Write-Host "[3/4] Aplicando configuracao 'Personalizar' nos Efeitos Visuais..." -ForegroundColor Yellow
 
@@ -100,8 +134,9 @@ $DesktopReg      = "HKCU:\Control Panel\Desktop"
 $ExplorerVisReg  = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects"
 $ExplorerAdvReg  = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
 $TaskbarThumbReg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"
+$DwmReg          = "HKCU:\Software\Microsoft\Windows\DWM"
 
-foreach ($regPath in @($ExplorerVisReg, $ExplorerAdvReg, $TaskbarThumbReg)) {
+foreach ($regPath in @($ExplorerVisReg, $ExplorerAdvReg, $TaskbarThumbReg, $DwmReg)) {
     if (-not (Test-Path -LiteralPath $regPath)) {
         New-Item -Path $regPath -Force | Out-Null
     }
@@ -110,23 +145,27 @@ foreach ($regPath in @($ExplorerVisReg, $ExplorerAdvReg, $TaskbarThumbReg)) {
 # 3 = Personalizar
 New-ItemProperty -Path $ExplorerVisReg -Name "VisualFXSetting" -Value 3 -PropertyType DWord -Force | Out-Null
 
-# Mascara de efeitos visuais alinhada ao padrao Personalizar (sem animacoes de janela/menu/sombra de ponteiro,
-# mantendo Peek, rolagem suave de listagem, fontes suaves e sombras de rotulos de icones)
-$MaskBytes = [byte[]]@(0x12, 0x03, 0x00, 0x80, 0x10, 0x00, 0x00, 0x00)
+# Mascara de efeitos visuais alinhada ao padrao selecionado:
+# Mantem rolagem suave de listagem (bit 0x02) e desativa animacoes/sombras extras
+$MaskBytes = [byte[]]@(0x12, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
 Set-ItemProperty -Path $DesktopReg -Name "UserPreferencesMask" -Value $MaskBytes -Type Binary -Force
 
-# Desativa animacoes de janela e fontes/sombras extras via registro do usuario
+# Desativa animacoes de janela e sombra do ponteiro; habilita fontes suaves (ClearType)
 Set-ItemProperty -Path "$DesktopReg\WindowMetrics" -Name "MinAnimate" -Value "0" -Force
 Set-ItemProperty -Path $DesktopReg -Name "FontSmoothing" -Value "2" -Force
 Set-ItemProperty -Path $DesktopReg -Name "FontSmoothingType" -Value 2 -Type DWord -Force
 Set-ItemProperty -Path $DesktopReg -Name "DragFullWindows" -Value "0" -Force
 
-# Miniaturas em vez de icones (0 = habilitado) e visualizacoes da barra de tarefas (3 = habilitado)
+# Miniaturas em vez de icones (0 = habilitado), sombra em rotulos de icones (1 = habilitado),
+# demais animacoes/selecao translucida desativadas (0) e miniaturas na barra de tarefas (3 = habilitado)
 New-ItemProperty -Path $ExplorerAdvReg -Name "IconsOnly" -Value 0 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $ExplorerAdvReg -Name "ListviewAlphaSelect" -Value 0 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $ExplorerAdvReg -Name "ListviewShadow" -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $ExplorerAdvReg -Name "TaskbarAnimations" -Value 0 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $TaskbarThumbReg -Name "NumThumbnails" -Value 3 -PropertyType DWord -Force | Out-Null
+
+# Desabilita o Peek quando nao selecionado
+New-ItemProperty -Path $DwmReg -Name "EnableAeroPeek" -Value 0 -PropertyType DWord -Force | Out-Null
 
 # Notifica o Windows sobre mudanca de parametros (SPIF_UPDATEINIFILE = 0x01, SPIF_SENDCHANGE = 0x02)
 $SPIF_SEND = 0x03
@@ -171,7 +210,7 @@ if (-not (Test-Path -LiteralPath $PastaRelatorio)) {
     New-Item -Path $PastaRelatorio -ItemType Directory -Force | Out-Null
 }
 
-$NomeLog    = "Relatorio_Desempenho_${Hostname}_${DataArquivo}.txt"
+$NomeLog    = "Relatório de Desempenho, $HostLimpo, $UsuarioLimpo.txt"
 $CaminhoLog = Join-Path -Path $PastaRelatorio -ChildPath $NomeLog
 
 $PlanoAtivoRaw = powercfg /getactivescheme 2>$null
@@ -181,7 +220,8 @@ $Linhas = @(
     "                   RELATORIO DE DIAGNOSTICO E DESEMPENHO                      ",
     "================================================================================",
     "Hostname         : $Hostname",
-    "Usuario          : $Usuario",
+    "Usuario Sessao   : $Usuario",
+    "Conta PowerShell : $UsuarioExec",
     "Contexto         : $ModoTexto",
     "Data / Hora      : $((Get-Date).ToString('dd/MM/yyyy HH:mm:ss'))",
     "Fabricante/Modelo: $($CSInfo.Manufacturer) $($CSInfo.Model)",
@@ -191,7 +231,7 @@ $Linhas = @(
     "Uptime           : $UptimeStr",
     "Plano na Tomada  : $PlanoStatus",
     "Plano Ativo (raw): $PlanoAtivoRaw",
-    "Efeitos Visuais  : Personalizar (Peek, Miniaturas, Rolagem suave, Fontes e Sombras de icones)",
+    "Efeitos Visuais  : Personalizar (Miniaturas, Rolagem suave, Miniaturas barra tarefas, Fontes suaves, Sombras icones)",
     "Diagnostico Uptime: $AlertaReinicio",
     "================================================================================"
 )
