@@ -1,62 +1,82 @@
 #Requires -Version 5.1
+<#
+.SYNOPSIS
+    Diagnostico e Reparo de Rede Wi-Fi - scripts/reparo_rede.ps1
+.DESCRIPTION
+    Verifica privilegios de Administrador, coleta o estado atual dos adaptadores
+    de rede e conectividade, aplica rotinas de recuperacao (limpeza de cache DNS,
+    redefinicao/renovacao de rede e reinicio do adaptador Wi-Fi), aplica o ajuste
+    de registro BlockNtlmv1SSO na etapa final e exibe o resultado no console.
+#>
+
 $ErrorActionPreference = 'Continue'
+$ProgressPreference    = 'SilentlyContinue'
+
+$InicioExecucao = Get-Date
+$Hostname       = $env:COMPUTERNAME
+$Usuario        = "$env:USERDOMAIN\$env:USERNAME"
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
-# 1. Solicita elevacao de Administrador presencialmente caso ainda nao esteja elevado
+Write-Host "=== TI FORESEA N2 - REPARO DE REDE WI-FI ===" -ForegroundColor Cyan
+Write-Host "Estacao: $Hostname | Usuario: $Usuario" -ForegroundColor Gray
+
 if (-not $IsAdmin) {
-    Write-Host "[INFO] Solicitando elevacao de Administrador (UAC) para reparo de rede corporativa..." -ForegroundColor Yellow
-    $remoteUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts/reparo_rede.ps1?v=$(Get-Random)"
-    try {
-        Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm '$remoteUrl')))`"" -Verb RunAs -Wait | Out-Null
-    }
-    catch {
-        Write-Host "[ERRO] Elevacao cancelada ou nao autorizada: $($_.Exception.Message)" -ForegroundColor Red
-        Start-Sleep -Seconds 3
-    }
+    Write-Host "[AVISO] Este modulo requer sessao executada como Administrador para aplicar reparos completos." -ForegroundColor Yellow
+    Read-Host "`nPressione ENTER para voltar ao menu"
     return
 }
 
-Clear-Host
-Write-Host "=== TI FORESEA N2 - REPARO DE REDE CORPORATIVA / WI-FI ===" -ForegroundColor Cyan
+# 1. Diagnostico inicial dos adaptadores e conectividade
+Write-Host "`n[1/4] Verificando adaptadores de rede e conectividade..." -ForegroundColor Yellow
+Get-NetAdapter | Format-Table Name, InterfaceDescription, Status, MacAddress, LinkSpeed -AutoSize
 
-# 2. Ajuste da chave MSV1_0 (BlockNtlmv1SSO)
-Write-Host "[1/4] Verificando e aplicando ajuste em HKLM\...\MSV1_0 (BlockNtlmv1SSO)..." -ForegroundColor Yellow
-$RegPath   = "HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0"
-$ValueName = "BlockNtlmv1SSO"
+$WifiAdapters = Get-NetAdapter | Where-Object {
+    ($_.Name -match 'Wi-Fi|Wireless|WLAN') -or ($_.InterfaceDescription -match 'Wi-Fi|Wireless|802\.11|WLAN')
+}
 
-reg.exe add $RegPath /v $ValueName /t REG_DWORD /d 0 /f | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  [OK] $ValueName definido como 0." -ForegroundColor Green
+$TesteDns = Resolve-DnsName -Name "www.microsoft.com" -ErrorAction SilentlyContinue
+if ($TesteDns) {
+    Write-Host "  [OK] Resolucao DNS ativa ($($TesteDns[0].IPAddress))." -ForegroundColor Green
 }
 else {
-    Write-Host "  [AVISO] Falha ao gravar $ValueName (Codigo: $LASTEXITCODE)." -ForegroundColor Red
+    Write-Host "  [ALERTA] Falha na resolucao DNS inicial." -ForegroundColor Red
 }
 
-# 3. Limpeza de caches de rede (DNS, ARP, NetBIOS)
-Write-Host "[2/4] Limpando caches de DNS, ARP e NetBIOS..." -ForegroundColor Yellow
+# 2. Limpeza de cache DNS e redefinicao de pilha de rede
+Write-Host "`n[2/4] Limpando cache DNS e redefinindo configuracoes de rede..." -ForegroundColor Yellow
 ipconfig /flushdns | Out-Null
-arp -d * 2>$null
-nbtstat -R 2>$null | Out-Null
-Write-Host "  [OK] Caches de rede limpos." -ForegroundColor Green
-
-# 4. Reset de pilha TCP/IP e Winsock
-Write-Host "[3/4] Executando reset de Winsock e pilha IP..." -ForegroundColor Yellow
 netsh winsock reset | Out-Null
 netsh int ip reset | Out-Null
-Write-Host "  [OK] Winsock e IP resetados." -ForegroundColor Green
+Write-Host "  [OK] Cache DNS limpo e pilhas TCP/IP e Winsock redefinidas." -ForegroundColor Green
 
-# 5. Reinicio de servicos de rede, Wi-Fi e DHCP/DNS
-Write-Host "[4/4] Reiniciando servicos de conectividade (WlanSvc, Wcmsvc, Dhcp, Dnscache)..." -ForegroundColor Yellow
-$servicos = @("WlanSvc", "Wcmsvc", "Dhcp", "Dnscache")
-foreach ($svc in $servicos) {
-    $objSvc = Get-Service -Name $svc -ErrorAction SilentlyContinue
-    if ($objSvc -and $objSvc.Status -eq 'Running') {
-        Restart-Service -Name $svc -Force -ErrorAction SilentlyContinue
-        Write-Host "  [OK] Servico $svc reiniciado." -ForegroundColor Green
+# 3. Reinicio do adaptador Wi-Fi
+Write-Host "`n[3/4] Reiniciando adaptador Wi-Fi..." -ForegroundColor Yellow
+if ($WifiAdapters) {
+    foreach ($Adapter in $WifiAdapters) {
+        Write-Host "  Reiniciando adaptador '$($Adapter.Name)'..." -ForegroundColor Gray
+        Restart-NetAdapter -Name $Adapter.Name -Confirm:$false -ErrorAction SilentlyContinue
     }
+    Start-Sleep -Seconds 3
+    Get-NetAdapter -Name $WifiAdapters.Name | Format-Table Name, Status, LinkSpeed -AutoSize
+}
+else {
+    Write-Host "  [INFO] Nenhum adaptador Wi-Fi identificado automaticamente." -ForegroundColor Cyan
 }
 
-Write-Host "`nReparo de rede corporativa concluido! -->> TI FORESEA N2 - Bom trabalho! <<--" -ForegroundColor Green
-Write-Host "Nota: Caso a rede corporativa exija nova autenticacao 802.1X ou reinicio completo, reconecte o Wi-Fi/cabo ou reinicie o notebook." -ForegroundColor Cyan
-Read-Host "`nPressione ENTER para encerrar"
+# 4. Etapa final: ajuste de autenticacao LSA/MSV1_0 e verificacao de conectividade
+Write-Host "`n[4/4] Aplicando ajuste final de autenticacao (BlockNtlmv1SSO = 0) e validando rede..." -ForegroundColor Yellow
+reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0" /v BlockNtlmv1SSO /t REG_DWORD /d 0 /f | Out-Null
+Write-Host "  [OK] Chave HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0 (BlockNtlmv1SSO = 0) aplicada." -ForegroundColor Green
+
+$TesteFinal = Test-NetConnection -ComputerName "8.8.8.8" -InformationLevel Quiet -WarningAction SilentlyContinue
+if ($TesteFinal) {
+    Write-Host "  [OK] Conectividade de rede restabelecida." -ForegroundColor Green
+}
+else {
+    Write-Host "  [AVISO] Conectividade ainda nao confirmada. Verifique a rede Wi-Fi ou reinicie a estacao se necessario." -ForegroundColor Yellow
+}
+
+$DuracaoSeg = [Math]::Round(((Get-Date) - $InicioExecucao).TotalSeconds, 2)
+Write-Host "`nReparo de rede concluido em ${DuracaoSeg}s! -->> TI FORESEA N2 <<--" -ForegroundColor Green
+Read-Host "`nPressione ENTER para voltar ao terminal"
