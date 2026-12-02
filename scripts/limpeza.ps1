@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Limpeza de Temporarios e Cache - scripts/limpeza.ps1
+    Limpeza de Temporarios e Cache com Relatorio em C:\Temp - scripts/limpeza.ps1
 .DESCRIPTION
     Executa limpeza segura de arquivos temporarios e caches da sessao atual
-    (compativel com Usuario Padrao e execucao em memoria via Invoke-Expression)
-    e, quando executado como Administrador, amplia a limpeza para pastas do sistema.
+    (compativel com Usuario Padrao e execucao em memoria via Invoke-Expression),
+    amplia para pastas do sistema quando executado como Administrador e salva
+    um relatorio detalhado da execucao em C:\Temp para o usuario logado.
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -13,12 +14,46 @@ $ProgressPreference    = 'SilentlyContinue'
 
 $InicioExecucao = Get-Date
 $Hostname       = $env:COMPUTERNAME
-$Usuario        = "$env:USERDOMAIN\$env:USERNAME"
+$UsuarioLogado  = $env:USERNAME
+$DominioUsuario = $env:USERDOMAIN
+$UsuarioFull    = if ([string]::IsNullOrWhiteSpace($DominioUsuario)) { $UsuarioLogado } else { "$DominioUsuario\$UsuarioLogado" }
 $IsAdmin        = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
-Write-Host "=== TI FORESEA N2 - LIMPEZA DE TEMPORARIOS E CACHE ===" -ForegroundColor Cyan
-Write-Host "Estacao: $Hostname | Usuario: $Usuario" -ForegroundColor Gray
-Write-Host ("Modo   : " + $(if ($IsAdmin) { "ADMINISTRADOR (Limpeza Completa)" } else { "USUARIO PADRAO (Limpeza de Perfil)" })) -ForegroundColor Gray
+# Diretorio de relatorio em C:\Temp do usuario logado
+$PastaRelatorio = "C:\Temp"
+$UsuarioLimpo   = ($UsuarioLogado -replace '[^a-zA-Z0-9._-]', '_')
+$DataHoraStamp  = $InicioExecucao.ToString("yyyyMMdd_HHmmss")
+$CaminhoRelatorio = [System.IO.Path]::Combine($PastaRelatorio, "Relatorio_Limpeza_${UsuarioLimpo}_${DataHoraStamp}.txt")
+$CaminhoUltimoRelatorio = [System.IO.Path]::Combine($PastaRelatorio, "Ultimo_Relatorio_Limpeza_${UsuarioLimpo}.txt")
+
+$LinhasRelatorio = New-Object System.Collections.Generic.List[string]
+
+function Add-LogLinha {
+    param(
+        [string]$Texto,
+        [string]$Cor = "Gray",
+        [switch]$ApenasArquivo
+    )
+
+    if (-not $ApenasArquivo) {
+        Write-Host $Texto -ForegroundColor $Cor
+    }
+    $LinhasRelatorio.Add($Texto) | Out-Null
+}
+
+function Ensure-TempReportFolder {
+    param([string]$FolderPath)
+
+    if (-not (Test-Path -LiteralPath $FolderPath)) {
+        try {
+            New-Item -Path $FolderPath -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        }
+        catch {
+            return $false
+        }
+    }
+    return (Test-Path -LiteralPath $FolderPath)
+}
 
 function Get-SafeFolderBytes {
     param([string]$TargetPath)
@@ -50,7 +85,7 @@ function Clear-SafeDirectory {
     )
 
     if ([string]::IsNullOrWhiteSpace($TargetPath) -or -not (Test-Path -LiteralPath $TargetPath)) {
-        Write-Host "  [SKIP] $Label (caminho nao encontrado)" -ForegroundColor DarkGray
+        Add-LogLinha -Texto "  [SKIP] $Label (caminho nao encontrado)" -Cor "DarkGray"
         return 0L
     }
 
@@ -74,20 +109,31 @@ function Clear-SafeDirectory {
     $Liberado   = [Math]::Max(0L, ($Antes - $Depois))
     $LiberadoMB = [Math]::Round(($Liberado / 1MB), 2)
 
-    Write-Host "  [OK] $Label -> ${LiberadoMB} MB liberados" -ForegroundColor Green
+    Add-LogLinha -Texto "  [OK] $Label -> ${LiberadoMB} MB liberados" -Cor "Green"
     return $Liberado
 }
+
+$ModoDescricao = if ($IsAdmin) { "ADMINISTRADOR (Limpeza Completa)" } else { "USUARIO PADRAO (Limpeza de Perfil)" }
+
+Add-LogLinha -Texto "==========================================================" -Cor "Cyan"
+Add-LogLinha -Texto "      TI FORESEA N2 - LIMPEZA DE TEMPORARIOS E CACHE      " -Cor "White"
+Add-LogLinha -Texto "==========================================================" -Cor "Cyan"
+Add-LogLinha -Texto "Data/Hora      : $($InicioExecucao.ToString('dd/MM/yyyy HH:mm:ss'))" -Cor "Gray"
+Add-LogLinha -Texto "Estacao        : $Hostname" -Cor "Gray"
+Add-LogLinha -Texto "Usuario Sessao : $UsuarioFull ($UsuarioLogado)" -Cor "Gray"
+Add-LogLinha -Texto "Modo Execucao  : $ModoDescricao" -Cor "Gray"
+Add-LogLinha -Texto "" -Cor "Gray" -ApenasArquivo
 
 $TotalLiberadoBytes = 0L
 
 # 1. Limpeza de temporarios do usuario atual (funciona sem Admin)
-Write-Host "`n[1/3] Limpando arquivos temporarios do perfil do usuario..." -ForegroundColor Yellow
+Add-LogLinha -Texto "[1/3] Limpando arquivos temporarios do perfil do usuario..." -Cor "Yellow"
 $TotalLiberadoBytes += Clear-SafeDirectory -Label "TEMP do Usuario (%TEMP%)" -TargetPath $env:TEMP
 $TotalLiberadoBytes += Clear-SafeDirectory -Label "Cache INetCache" -TargetPath ([System.IO.Path]::Combine($env:LOCALAPPDATA, "Microsoft", "Windows", "INetCache"))
 $TotalLiberadoBytes += Clear-SafeDirectory -Label "Cache CrashDumps" -TargetPath ([System.IO.Path]::Combine($env:LOCALAPPDATA, "CrashDumps"))
 
 # 2. Limpeza de caches de navegadores e Microsoft Teams (sem apagar perfis/favoritos/senhas)
-Write-Host "`n[2/3] Limpando caches temporarios de navegadores e Teams..." -ForegroundColor Yellow
+Add-LogLinha -Texto "`n[2/3] Limpando caches temporarios de navegadores e Teams..." -Cor "Yellow"
 $CaminhosCacheApps = @(
     @{ Nome = "Edge Cache";        Caminho = [System.IO.Path]::Combine($env:LOCALAPPDATA, "Microsoft", "Edge", "User Data", "Default", "Cache", "Cache_Data") },
     @{ Nome = "Edge Code Cache";   Caminho = [System.IO.Path]::Combine($env:LOCALAPPDATA, "Microsoft", "Edge", "User Data", "Default", "Code Cache") },
@@ -101,13 +147,13 @@ foreach ($Item in $CaminhosCacheApps) {
 }
 
 # 3. Limpeza de Lixeira e temporarios do sistema (nivel sistema apenas com Admin)
-Write-Host "`n[3/3] Limpando Lixeira e temporarios do sistema..." -ForegroundColor Yellow
+Add-LogLinha -Texto "`n[3/3] Limpando Lixeira e temporarios do sistema..." -Cor "Yellow"
 try {
     Clear-RecycleBin -Force -ErrorAction SilentlyContinue | Out-Null
-    Write-Host "  [OK] Lixeira verificada/esvaziada." -ForegroundColor Green
+    Add-LogLinha -Texto "  [OK] Lixeira verificada/esvaziada." -Cor "Green"
 }
 catch {
-    Write-Host "  [INFO] Lixeira ja vazia ou indisponivel." -ForegroundColor DarkGray
+    Add-LogLinha -Texto "  [INFO] Lixeira ja vazia ou indisponivel." -Cor "DarkGray"
 }
 
 if ($IsAdmin) {
@@ -116,12 +162,37 @@ if ($IsAdmin) {
     $TotalLiberadoBytes += Clear-SafeDirectory -Label "Cache Windows Update" -TargetPath ([System.IO.Path]::Combine($env:SystemRoot, "SoftwareDistribution", "Download"))
 }
 else {
-    Write-Host "  [INFO] Pastas do sistema (C:\Windows\Temp e Update) ignoradas no modo Usuario Padrao." -ForegroundColor Cyan
+    Add-LogLinha -Texto "  [INFO] Pastas do sistema (C:\Windows\Temp e Update) ignoradas no modo Usuario Padrao." -Cor "Cyan"
 }
 
-$TotalMB    = [Math]::Round(($TotalLiberadoBytes / 1MB), 2)
-$DuracaoSeg = [Math]::Round(((Get-Date) - $InicioExecucao).TotalSeconds, 2)
+$FimExecucao = Get-Date
+$TotalMB     = [Math]::Round(($TotalLiberadoBytes / 1MB), 2)
+$DuracaoSeg  = [Math]::Round(($FimExecucao - $InicioExecucao).TotalSeconds, 2)
 
-Write-Host "`nEspaco total liberado: ${TotalMB} MB" -ForegroundColor Cyan
-Write-Host "Limpeza concluida em ${DuracaoSeg}s! -->> TI FORESEA N2 <<--" -ForegroundColor Green
+Add-LogLinha -Texto "`nEspaco total liberado: ${TotalMB} MB" -Cor "Cyan"
+Add-LogLinha -Texto "Limpeza concluida em ${DuracaoSeg}s! -->> TI FORESEA N2 <<--" -Cor "Green"
+
+# Gravacao do relatorio em C:\Temp do usuario logado na sessao
+if (Ensure-TempReportFolder -FolderPath $PastaRelatorio) {
+    $LinhasRelatorio.Add("") | Out-Null
+    $LinhasRelatorio.Add("----------------------------------------------------------") | Out-Null
+    $LinhasRelatorio.Add("Arquivo Gerado : $CaminhoRelatorio") | Out-Null
+    $LinhasRelatorio.Add("Conclusao      : $($FimExecucao.ToString('dd/MM/yyyy HH:mm:ss')) (${DuracaoSeg}s)") | Out-Null
+
+    try {
+        $ConteudoRelatorio = $LinhasRelatorio -join [Environment]::NewLine
+        Set-Content -LiteralPath $CaminhoRelatorio -Value $ConteudoRelatorio -Encoding UTF8 -Force -ErrorAction Stop
+        Copy-Item -LiteralPath $CaminhoRelatorio -Destination $CaminhoUltimoRelatorio -Force -ErrorAction SilentlyContinue
+
+        Write-Host "`n[RELATORIO] Salvo em: $CaminhoRelatorio" -ForegroundColor Cyan
+        Write-Host "[RELATORIO] Atalho do ultimo log do usuario: $CaminhoUltimoRelatorio" -ForegroundColor Gray
+    }
+    catch {
+        Write-Host "`n[AVISO] Nao foi possivel gravar o relatorio em C:\Temp: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+else {
+    Write-Host "`n[AVISO] Diretorio C:\Temp indisponivel para gravacao do relatorio." -ForegroundColor Yellow
+}
+
 Read-Host "`nPressione ENTER para voltar ao menu"
