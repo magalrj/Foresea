@@ -213,11 +213,20 @@ $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "Temp do U
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "Cache INetCache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Windows\INetCache")) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "CrashDumps" -Caminho "$($UsuarioSessao.LocalAppData)\CrashDumps")) | Out-Null
 
-Write-Host "`n[2/3] Limpando caches de navegadores e Teams de $($UsuarioSessao.Username)..." -ForegroundColor Yellow
-$Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Edge - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Cache\Cache_Data")) | Out-Null
-$Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Edge - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Code Cache")) | Out-Null
-$Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Google Chrome - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Google\Chrome\User Data\Default\Cache\Cache_Data")) | Out-Null
-$Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Google Chrome - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Google\Chrome\User Data\Default\Code Cache")) | Out-Null
+# [2/3] Apenas caches temporarios de navegadores e Teams (sem tocar em historico, senhas, preenchimento automatico ou arquivos do usuario)
+Write-Host "`n[2/3] Limpando apenas caches temporarios de navegadores e Teams de $($UsuarioSessao.Username)..." -ForegroundColor Yellow
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Microsoft Edge - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Cache\Cache_Data")) | Out-Null
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Microsoft Edge - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Code Cache")) | Out-Null
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Google Chrome - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Google\Chrome\User Data\Default\Cache\Cache_Data")) | Out-Null
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Google Chrome - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Google\Chrome\User Data\Default\Code Cache")) | Out-Null
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Brave - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data")) | Out-Null
+$Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Brave - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\BraveSoftware\Brave-Browser\User Data\Default\Code Cache")) | Out-Null
+
+$FirefoxCache2 = Get-ChildItem -Path "$($UsuarioSessao.LocalAppData)\Mozilla\Firefox\Profiles\*\cache2\entries" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -ne $FirefoxCache2) {
+    $Resultados.Add((Invoke-LimpezaItem -Categoria "Cache Navegadores" -Item "Mozilla Firefox - cache2" -Caminho $FirefoxCache2.FullName)) | Out-Null
+}
+
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Teams - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Cache")) | Out-Null
 
 Write-Host "`n[3/3] Processando Lixeira e diretorios do sistema..." -ForegroundColor Yellow
