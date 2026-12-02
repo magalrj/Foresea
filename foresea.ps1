@@ -9,6 +9,7 @@
     [3] Ajuste de Desempenho e Energia
     [4] Configuracao AVD / RemoteApp
     [5] Correcao Teclado Tecla "?" (ABNT2)
+    [6] Correcao de Fontes / Quadrados na Tela de Login
 #>
 
 $ErrorActionPreference = 'Continue'
@@ -78,7 +79,8 @@ do {
     Write-Host " [2] Limpeza de Temporarios e Cache" -ForegroundColor White
     Write-Host " [3] Ajuste de Desempenho e Energia" -ForegroundColor White
     Write-Host " [4] Configuracao AVD / RemoteApp" -ForegroundColor White
-    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2) (Requer Admin)" -ForegroundColor White
+    Write-Host " [5] Correcao Teclado Tecla `"?`" | Lenovo T14 (ABNT2) (Requer Admin)" -ForegroundColor White
+    Write-Host " [6] Correcao de Fontes / Quadrados na Tela de Login" -ForegroundColor White
     Write-Host " [0] Sair" -ForegroundColor Yellow
     Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -90,6 +92,7 @@ do {
         '3' { Invoke-ForeseaModule -ScriptName "desempenho.ps1" }
         '4' { Invoke-ForeseaModule -ScriptName "avd.ps1" }
         '5' { Invoke-ForeseaModule -ScriptName "correcao_teclado.ps1" }
+        '6' { Invoke-ForeseaModule -ScriptName "Fix-LoginQuadrados.ps1" }
         '0' { Write-Host "Encerrando painel TI Foresea N2..." -ForegroundColor Cyan }
         default {
             Write-Host "Opcao invalida. Tente novamente." -ForegroundColor Red
