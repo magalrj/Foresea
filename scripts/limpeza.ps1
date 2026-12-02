@@ -6,7 +6,8 @@
     Resolve o usuario interativo logado na sessao do Windows (mesmo quando o
     PowerShell e elevado com conta adm), limpa os arquivos temporarios e caches
     do perfil desse usuario (C:\Users\<UsuarioSessao>\...), limpa pastas do
-    sistema quando a sessao estiver elevada e salva o relatorio em C:\Temp.
+    sistema quando a sessao estiver elevada e salva o relatorio em C:\Temp com
+    o nome "Relatório de Limpeza - <host> - <usuario>.txt".
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'$ProgressPreference    = 'SilentlyContinue'
@@ -26,7 +27,6 @@ function Get-LoggedInWindowsUser {
                 $Domain   =$Owner.Domain
                 $FullName = if ([string]::IsNullOrWhiteSpace($Domain)) { $UserName } else { "$Domain\$UserName" }
 
-                # Localiza a pasta real do perfil em C:\Users via Win32_UserProfile ou C:\Users\<UserName>
                 $ProfileObj = Get-CimInstance -ClassName Win32_UserProfile -Filter "Special = false" -ErrorAction SilentlyContinue |
                     Where-Object { $_.LocalPath -like "*\$UserName" } | Select-Object -First 1
 
@@ -37,13 +37,13 @@ function Get-LoggedInWindowsUser {
                 }
 
                 return [PSCustomObject]@{
-                    Username    = $UserName
-                    Domain      = $Domain
-                    FullName    = $FullName
-                    ProfilePath = $UserProfilePath
-                    LocalAppData= "$UserProfilePath\AppData\Local"
-                    TempPath    = "$UserProfilePath\AppData\Local\Temp"
-                    Fonte       = "Sessao do Usuario (explorer.exe)"
+                    Username     = $UserName
+                    Domain       = $Domain
+                    FullName     = $FullName
+                    ProfilePath  = $UserProfilePath
+                    LocalAppData = "$UserProfilePath\AppData\Local"
+                    TempPath     = "$UserProfilePath\AppData\Local\Temp"
+                    Fonte        = "Sessao do Usuario (explorer.exe)"
                 }
             }
         }
@@ -51,24 +51,30 @@ function Get-LoggedInWindowsUser {
     catch { }
 
     return [PSCustomObject]@{
-        Username    = $env:USERNAME
-        Domain      = $env:USERDOMAIN
-        FullName    = $UsuarioExec
-        ProfilePath = $env:USERPROFILE
-        LocalAppData= $env:LOCALAPPDATA
-        TempPath    = $env:TEMP
-        Fonte       = "Sessao Atual"
+        Username     = $env:USERNAME
+        Domain       = $env:USERDOMAIN
+        FullName     = $UsuarioExec
+        ProfilePath  = $env:USERPROFILE
+        LocalAppData = $env:LOCALAPPDATA
+        TempPath     = $env:TEMP
+        Fonte        = "Sessao Atual"
     }
 }
 
-$UsuarioSessao = Get-LoggedInWindowsUser
-$UsuarioAlvo   =$UsuarioSessao.Username
-$UsuarioLimpo  = ($UsuarioAlvo -replace '[^a-zA-Z0-9._-]', '_')
+function Sanitize-FileNameSegment {
+    param([string]$Valor)
+    if ([string]::IsNullOrWhiteSpace($Valor)) { return "Desconhecido" }
+    return ($Valor -replace '[\\/:*?"<>|]', '_').Trim()
+}
 
-$PastaRelatorio         = "C:\Temp"
-$StampArquivo           =$InicioExecucao.ToString("yyyyMMdd_HHmmss")
-$CaminhoRelatorio       = "$PastaRelatorio\Foresea_Relatorio_Limpeza_${UsuarioLimpo}_${StampArquivo}.txt"
-$CaminhoUltimoRelatorio = "$PastaRelatorio\Foresea_Ultimo_Relatorio_${UsuarioLimpo}.txt"
+$UsuarioSessao  = Get-LoggedInWindowsUser
+$UsuarioAlvo    =$UsuarioSessao.Username
+$HostLimpo      = Sanitize-FileNameSegment -Valor$Hostname
+$UsuarioLimpo   = Sanitize-FileNameSegment -Valor$UsuarioAlvo
+
+$PastaRelatorio   = "C:\Temp"
+$NomeRelatorio    = "Relatório de Limpeza - $HostLimpo -$UsuarioLimpo.txt"
+$CaminhoRelatorio = "$PastaRelatorio\$NomeRelatorio"
 
 function Ensure-ReportDirectory {
     param(
@@ -229,18 +235,18 @@ $Resultados.Add((Invoke-LimpezaItem -Categoria "Sistema Operacional" -Item "Wind
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sistema Operacional" -Item "Windows Prefetch" -Caminho "$env:SystemRoot\Prefetch" -ExigeAdmin $true)) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sistema Operacional" -Item "Windows Update Download" -Caminho "$env:SystemRoot\SoftwareDistribution\Download" -ExigeAdmin $true)) | Out-Null
 
-$FimExecucao   = Get-Date
-$DuracaoSeg    = [Math]::Round(($FimExecucao - $InicioExecucao).TotalSeconds, 2)
-$TotalBytes    = ($Resultados | Measure-Object -Property LiberadoB -Sum).Sum
+$FimExecucao    = Get-Date
+$DuracaoSeg     = [Math]::Round(($FimExecucao - $InicioExecucao).TotalSeconds, 2)
+$TotalBytes     = ($Resultados | Measure-Object -Property LiberadoB -Sum).Sum
 if ($null -eq $TotalBytes) { $TotalBytes = 0L }
-$TotalMB       = [Math]::Round(([double]$TotalBytes / 1MB), 2)
-$TotalGB       = [Math]::Round(([double]$TotalBytes / 1GB), 3)
-$QtdConcluidos = ($Resultados | Where-Object { $_.Status -eq "CONCLUIDO" }).Count
-$QtdIgnorados  = ($Resultados | Where-Object { $_.Status -like "IGNORADO*" }).Count
-$QtdAusentes   = ($Resultados | Where-Object { $_.Status -eq "CAMINHO INEXISTENTE" }).Count
+$TotalMB        = [Math]::Round(([double]$TotalBytes / 1MB), 2)
+$TotalGB        = [Math]::Round(([double]$TotalBytes / 1GB), 3)
+$QtdConcluidos  = ($Resultados | Where-Object { $_.Status -eq "CONCLUIDO" }).Count
+$QtdIgnorados   = ($Resultados | Where-Object { $_.Status -like "IGNORADO*" }).Count
+$QtdAusentes    = ($Resultados | Where-Object { $_.Status -eq "CAMINHO INEXISTENTE" }).Count
 
-$OSInfo = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
-$CSInfo = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+$OSInfo         = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
+$CSInfo         = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
 $ModeloHardware = if ($null -ne $CSInfo) { "$($CSInfo.Manufacturer) $($CSInfo.Model)".Trim() } else { "N/A" }
 $BuildSO        = if ($null -ne $OSInfo) { "$($OSInfo.Caption) (Build $($OSInfo.BuildNumber))" } else { $PSVersionTable.OS }
 
@@ -279,10 +285,9 @@ foreach ($R in $Resultados) {
 }
 
 [void]$Relatorio.AppendLine("--------------------------------------------------------------------------------")
-[void]$Relatorio.AppendLine("4. RELATORIOS SALVOS EM C:\Temp")
+[void]$Relatorio.AppendLine("4. RELATORIO SALVO EM C:\Temp")
 [void]$Relatorio.AppendLine("--------------------------------------------------------------------------------")
-[void]$Relatorio.AppendLine("Relatorio Datado  : $CaminhoRelatorio")
-[void]$Relatorio.AppendLine("Ultimo Relatorio  : $CaminhoUltimoRelatorio")
+[void]$Relatorio.AppendLine("Arquivo           : $CaminhoRelatorio")
 [void]$Relatorio.AppendLine("================================================================================")
 [void]$Relatorio.AppendLine("                    ASSINATURA TECNICA - TI FORESEA FIELD SERVICE N2          ")
 [void]$Relatorio.AppendLine("================================================================================")
@@ -291,6 +296,11 @@ Write-Host "`nEspaco total liberado: ${TotalMB} MB (${TotalGB} GB) em${DuracaoSe
 
 if (Ensure-ReportDirectory -FolderPath $PastaRelatorio -AccountName$UsuarioSessao.FullName) {
     try {
-        $TextoFinal =$Relatorio.ToString()
-        [System.IO.File]::WriteAllText($CaminhoRelatorio,$TextoFinal, [System.Text.Encoding]::UTF8)
-        [System.IO.File]::Write
+        [System.IO.File]::WriteAllText($CaminhoRelatorio,$Relatorio.ToString(), [System.Text.Encoding]::UTF8)
+        Write-Host "[RELATORIO GERADO] $CaminhoRelatorio" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "[ERRO RELATORIO] Falha ao gravar em $PastaRelatorio : $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+else {
