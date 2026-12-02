@@ -14,8 +14,27 @@
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-# Base URL do repositorio (altere para o endpoint interno/Azure Repos quando migrar)
+# Base URL do repositorio (altere para o endpoint do Azure Repos quando migrar)
 $BaseRepoUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
+
+function Get-ForeseaModuleLocalPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ScriptName
+    )
+
+    # Em execucoes via Invoke-Expression / memoria, $PSScriptRoot pode vir vazio ou nulo
+    $BaseDir = $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($BaseDir) -and -not [string]::IsNullOrWhiteSpace($PSCommandPath)) {
+        $BaseDir = Split-Path -Parent -Path $PSCommandPath
+    }
+
+    if ([string]::IsNullOrWhiteSpace($BaseDir)) {
+        return $null
+    }
+
+    return [System.IO.Path]::Combine($BaseDir, "scripts", $ScriptName)
+}
 
 function Invoke-ForeseaModule {
     param(
@@ -23,8 +42,9 @@ function Invoke-ForeseaModule {
         [string]$ScriptName
     )
 
-    $LocalPath = Join-Path -Path $PSScriptRoot -ChildPath "scripts\$ScriptName"
-    if ($PSScriptRoot -and (Test-Path -LiteralPath $LocalPath)) {
+    $LocalPath = Get-ForeseaModuleLocalPath -ScriptName $ScriptName
+    if (-not [string]::IsNullOrWhiteSpace($LocalPath) -and (Test-Path -LiteralPath $LocalPath)) {
+        Write-Host "`nExecutando modulo local '$ScriptName'..." -ForegroundColor Cyan
         & $LocalPath
         return
     }
@@ -33,6 +53,9 @@ function Invoke-ForeseaModule {
     try {
         Write-Host "`nCarregando modulo '$ScriptName'..." -ForegroundColor Cyan
         $Code = Invoke-RestMethod -Uri $RemoteUrl -Method Get -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($Code)) {
+            throw "O conteudo retornado para '$ScriptName' esta vazio."
+        }
         Invoke-Expression $Code
     }
     catch {
@@ -56,7 +79,7 @@ do {
     Write-Host " [2] Limpeza de Temporarios e Cache" -ForegroundColor White
     Write-Host " [3] Ajuste de Desempenho e Energia" -ForegroundColor White
     Write-Host " [4] Configuracao AVD / RemoteApp" -ForegroundColor White
-    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2)" -ForegroundColor White
+    Write-Host " [5] Correcao Teclado Tecla `"?`" (ABNT2) (Requer Admin)" -ForegroundColor White
     Write-Host " [0] Sair" -ForegroundColor Yellow
     Write-Host "==========================================================" -ForegroundColor Cyan
 
