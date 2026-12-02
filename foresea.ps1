@@ -21,7 +21,7 @@ $BaseRepoUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
 $ModulosForesea = @(
     [PSCustomObject]@{
         Id           = '1'
-        Nome         = "Reparo de Rede Wi-Fi"
+        Nome         = "Reparo de Rede Wi-Fi (Requer Admin)"
         Arquivo      = "reparo_rede.ps1"
         RequerAdmin  = $true
         Descricao    = "Diagnostico de adaptadores/DNS, reset de pilha e ajuste LSA"
@@ -35,7 +35,7 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '3'
-        Nome         = "Ajuste de Desempenho e Energia"
+        Nome         = "Ajuste de Desempenho e Energia (Requer Admin)"
         Arquivo      = "desempenho.ps1"
         RequerAdmin  = $false
         Descricao    = "Otimizacao de plano de energia e ajustes de desempenho da estacao"
@@ -49,14 +49,14 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '5'
-        Nome         = 'Correcao Teclado Tecla "?" (ABNT2)'
+        Nome         = 'Correcao Teclado Tecla "?" (ABNT2) (Requer Admin)'
         Arquivo      = "correcao_teclado.ps1"
         RequerAdmin  = $false
         Descricao    = "Forca layout ABNT2 (0416:00010416) e orienta padrao Lenovo"
     }
     [PSCustomObject]@{
         Id           = '6'
-        Nome         = "Correcao de Quadrados / Fontes no Login"
+        Nome         = "Correcao de Quadrados / Fontes no Login (Requer Admin)"
         Arquivo      = "Fix-LoginQuadrados.ps1"
         RequerAdmin  = $true
         Descricao    = "Corrige falhas visuais de caracteres/fontes na tela de logon"
