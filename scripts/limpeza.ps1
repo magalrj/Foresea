@@ -10,27 +10,29 @@
     o nome "Relatório de Limpeza - <host> - <usuario>.txt".
 #>
 
-$ErrorActionPreference = 'SilentlyContinue'$ProgressPreference    = 'SilentlyContinue'
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference    = 'SilentlyContinue'
 
 $InicioExecucao = Get-Date
-$Hostname       =$env:COMPUTERNAME
+$Hostname       = $env:COMPUTERNAME
 $UsuarioExec    = if ([string]::IsNullOrWhiteSpace($env:USERDOMAIN)) { $env:USERNAME } else { "$env:USERDOMAIN\$env:USERNAME" }
 $IsAdmin        = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 function Get-LoggedInWindowsUser {
     try {
         $ExplorerProc = Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -ne$ExplorerProc) {
-            $Owner = Invoke-CimMethod -InputObject$ExplorerProc -MethodName GetOwner -ErrorAction SilentlyContinue
+        if ($null -ne $ExplorerProc) {
+            $Owner = Invoke-CimMethod -InputObject $ExplorerProc -MethodName GetOwner -ErrorAction SilentlyContinue
             if ($null -ne $Owner -and -not [string]::IsNullOrWhiteSpace($Owner.User)) {
-                $UserName =$Owner.User
-                $Domain   =$Owner.Domain
+                $UserName = $Owner.User
+                $Domain   = $Owner.Domain
                 $FullName = if ([string]::IsNullOrWhiteSpace($Domain)) { $UserName } else { "$Domain\$UserName" }
 
                 $ProfileObj = Get-CimInstance -ClassName Win32_UserProfile -Filter "Special = false" -ErrorAction SilentlyContinue |
                     Where-Object { $_.LocalPath -like "*\$UserName" } | Select-Object -First 1
 
-                $UserProfilePath = if ($null -ne$ProfileObj -and -not [string]::IsNullOrWhiteSpace($ProfileObj.LocalPath)) {$ProfileObj.LocalPath
+                $UserProfilePath = if ($null -ne $ProfileObj -and -not [string]::IsNullOrWhiteSpace($ProfileObj.LocalPath)) {
+                    $ProfileObj.LocalPath
                 }
                 else {
                     "C:\Users\$UserName"
@@ -68,12 +70,12 @@ function Sanitize-FileNameSegment {
 }
 
 $UsuarioSessao  = Get-LoggedInWindowsUser
-$UsuarioAlvo    =$UsuarioSessao.Username
-$HostLimpo      = Sanitize-FileNameSegment -Valor$Hostname
-$UsuarioLimpo   = Sanitize-FileNameSegment -Valor$UsuarioAlvo
+$UsuarioAlvo    = $UsuarioSessao.Username
+$HostLimpo      = Sanitize-FileNameSegment -Valor $Hostname
+$UsuarioLimpo   = Sanitize-FileNameSegment -Valor $UsuarioAlvo
 
 $PastaRelatorio   = "C:\Temp"
-$NomeRelatorio    = "Relatório de Limpeza - $HostLimpo -$UsuarioLimpo.txt"
+$NomeRelatorio    = "Relatório de Limpeza - $HostLimpo - $UsuarioLimpo.txt"
 $CaminhoRelatorio = "$PastaRelatorio\$NomeRelatorio"
 
 function Ensure-ReportDirectory {
@@ -88,16 +90,17 @@ function Ensure-ReportDirectory {
         }
 
         if (-not [string]::IsNullOrWhiteSpace($AccountName)) {
-            $Acl = Get-Acl -LiteralPath$FolderPath -ErrorAction SilentlyContinue
-            if ($null -ne$Acl) {
-                $Rule = New-Object System.Security.AccessControl.FileSystemAccessRule($AccountName,
+            $Acl = Get-Acl -LiteralPath $FolderPath -ErrorAction SilentlyContinue
+            if ($null -ne $Acl) {
+                $Rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+                    $AccountName,
                     "Modify",
                     "ContainerInherit,ObjectInherit",
                     "None",
                     "Allow"
                 )
                 $Acl.AddAccessRule($Rule)
-                Set-Acl -LiteralPath $FolderPath -AclObject$Acl -ErrorAction SilentlyContinue
+                Set-Acl -LiteralPath $FolderPath -AclObject $Acl -ErrorAction SilentlyContinue
             }
         }
 
@@ -114,14 +117,14 @@ function Ensure-ReportDirectory {
 function Get-SafeFolderBytes {
     param([string]$TargetPath)
 
-    if ([string]::IsNullOrWhiteSpace($TargetPath) -or -not (Test-Path -LiteralPath$TargetPath)) {
+    if ([string]::IsNullOrWhiteSpace($TargetPath) -or -not (Test-Path -LiteralPath $TargetPath)) {
         return 0L
     }
 
     try {
-        $Soma = (Get-ChildItem -LiteralPath$TargetPath -Recurse -Force -File -ErrorAction SilentlyContinue |
+        $Soma = (Get-ChildItem -LiteralPath $TargetPath -Recurse -Force -File -ErrorAction SilentlyContinue |
             Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue).Sum
-        if ($null -eq$Soma) { return 0L }
+        if ($null -eq $Soma) { return 0L }
         return [int64]$Soma
     }
     catch {
@@ -134,10 +137,10 @@ function Invoke-LimpezaItem {
         [string]$Categoria,
         [string]$Item,
         [string]$Caminho,
-        [bool]$ExigeAdmin =$false
+        [bool]$ExigeAdmin = $false
     )
 
-    if ($ExigeAdmin -and -not$IsAdmin) {
+    if ($ExigeAdmin -and -not $IsAdmin) {
         Write-Host "  [IGNORADO] $Item (requer sessao elevada)" -ForegroundColor Cyan
         return [PSCustomObject]@{
             Categoria  = $Categoria
@@ -151,7 +154,7 @@ function Invoke-LimpezaItem {
         }
     }
 
-    if ([string]::IsNullOrWhiteSpace($Caminho) -or -not (Test-Path -LiteralPath$Caminho)) {
+    if ([string]::IsNullOrWhiteSpace($Caminho) -or -not (Test-Path -LiteralPath $Caminho)) {
         Write-Host "  [AUSENTE]  $Item" -ForegroundColor DarkGray
         return [PSCustomObject]@{
             Categoria  = $Categoria
@@ -165,7 +168,7 @@ function Invoke-LimpezaItem {
         }
     }
 
-    $AntesBytes = Get-SafeFolderBytes -TargetPath$Caminho
+    $AntesBytes = Get-SafeFolderBytes -TargetPath $Caminho
 
     Get-ChildItem -LiteralPath $Caminho -Force -ErrorAction SilentlyContinue | ForEach-Object {
         try {
@@ -174,12 +177,13 @@ function Invoke-LimpezaItem {
         catch { }
     }
 
-    $DepoisBytes   = Get-SafeFolderBytes -TargetPath $Caminho$LiberadoBytes = [Math]::Max(0L, ($AntesBytes -$DepoisBytes))
+    $DepoisBytes   = Get-SafeFolderBytes -TargetPath $Caminho
+    $LiberadoBytes = [Math]::Max(0L, ($AntesBytes - $DepoisBytes))
     $AntesMB       = [Math]::Round(($AntesBytes / 1MB), 2)
     $DepoisMB      = [Math]::Round(($DepoisBytes / 1MB), 2)
     $LiberadoMB    = [Math]::Round(($LiberadoBytes / 1MB), 2)
 
-    Write-Host "  [CONCLUIDO] $Item ->${LiberadoMB} MB liberados" -ForegroundColor Green
+    Write-Host "  [CONCLUIDO] $Item -> ${LiberadoMB} MB liberados" -ForegroundColor Green
 
     return [PSCustomObject]@{
         Categoria  = $Categoria
@@ -204,13 +208,11 @@ Write-Host "Usuario Logado     : $($UsuarioSessao.FullName) ($($UsuarioSessao.Pr
 Write-Host "Conta PowerShell   : $UsuarioExec [$ModoElevacao]" -ForegroundColor Gray
 Write-Host "Destino Relatorio  : $CaminhoRelatorio" -ForegroundColor Gray
 
-# [1/3] Temporarios do perfil do usuario logado no Windows
 Write-Host "`n[1/3] Limpando temporarios do perfil de $($UsuarioSessao.Username)..." -ForegroundColor Yellow
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "Temp do Usuario (AppData\Local\Temp)" -Caminho $UsuarioSessao.TempPath)) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "Cache INetCache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Windows\INetCache")) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Sessao Usuario" -Item "CrashDumps" -Caminho "$($UsuarioSessao.LocalAppData)\CrashDumps")) | Out-Null
 
-# [2/3] Caches de navegadores e Teams do usuario logado no Windows
 Write-Host "`n[2/3] Limpando caches de navegadores e Teams de $($UsuarioSessao.Username)..." -ForegroundColor Yellow
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Edge - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Cache\Cache_Data")) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Edge - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Microsoft\Edge\User Data\Default\Code Cache")) | Out-Null
@@ -218,7 +220,6 @@ $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Google C
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Google Chrome - Code Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Google\Chrome\User Data\Default\Code Cache")) | Out-Null
 $Resultados.Add((Invoke-LimpezaItem -Categoria "Apps do Usuario" -Item "Microsoft Teams - Cache" -Caminho "$($UsuarioSessao.LocalAppData)\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Cache")) | Out-Null
 
-# [3/3] Lixeira e diretorios do sistema (com elevacao Admin)
 Write-Host "`n[3/3] Processando Lixeira e diretorios do sistema..." -ForegroundColor Yellow
 $StatusLixeira = "NAO EXECUTADO"
 try {
@@ -292,11 +293,11 @@ foreach ($R in $Resultados) {
 [void]$Relatorio.AppendLine("                    ASSINATURA TECNICA - TI FORESEA FIELD SERVICE N2          ")
 [void]$Relatorio.AppendLine("================================================================================")
 
-Write-Host "`nEspaco total liberado: ${TotalMB} MB (${TotalGB} GB) em${DuracaoSeg}s" -ForegroundColor Cyan
+Write-Host "`nEspaco total liberado: ${TotalMB} MB (${TotalGB} GB) em ${DuracaoSeg}s" -ForegroundColor Cyan
 
-if (Ensure-ReportDirectory -FolderPath $PastaRelatorio -AccountName$UsuarioSessao.FullName) {
+if (Ensure-ReportDirectory -FolderPath $PastaRelatorio -AccountName $UsuarioSessao.FullName) {
     try {
-        [System.IO.File]::WriteAllText($CaminhoRelatorio,$Relatorio.ToString(), [System.Text.Encoding]::UTF8)
+        [System.IO.File]::WriteAllText($CaminhoRelatorio, $Relatorio.ToString(), [System.Text.Encoding]::UTF8)
         Write-Host "[RELATORIO GERADO] $CaminhoRelatorio" -ForegroundColor Green
     }
     catch {
@@ -304,3 +305,8 @@ if (Ensure-ReportDirectory -FolderPath $PastaRelatorio -AccountName$UsuarioSessa
     }
 }
 else {
+    Write-Host "[ERRO RELATORIO] Nao foi possivel preparar $PastaRelatorio para $($UsuarioSessao.FullName)." -ForegroundColor Red
+}
+
+Write-Host "`nLimpeza concluida! -->> TI FORESEA N2 <<--" -ForegroundColor Green
+Read-Host "`nPressione ENTER para voltar ao menu"
