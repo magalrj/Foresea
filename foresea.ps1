@@ -21,6 +21,7 @@ $BaseRepoUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
 $ModulosForesea = @(
     [PSCustomObject]@{
         Id           = '1'
+        Categoria    = "Rede e Conectividade"
         Nome         = "Reparo de Rede Wi-Fi (Requer Admin)"
         Arquivo      = "reparo_rede.ps1"
         RequerAdmin  = $true
@@ -28,6 +29,7 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '2'
+        Categoria    = "Manutencao e Desempenho"
         Nome         = "Limpeza de Temporarios e Cache"
         Arquivo      = "limpeza.ps1"
         RequerAdmin  = $false
@@ -35,6 +37,7 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '3'
+        Categoria    = "Manutencao e Desempenho"
         Nome         = "Ajuste de Desempenho e Energia (Requer Admin)"
         Arquivo      = "desempenho.ps1"
         RequerAdmin  = $false
@@ -42,6 +45,7 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '4'
+        Categoria    = "Acesso Remoto e VDI"
         Nome         = "Configuracao AVD / RemoteApp"
         Arquivo      = "avd.ps1"
         RequerAdmin  = $false
@@ -49,6 +53,7 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '5'
+        Categoria    = "Perifericos e Interface"
         Nome         = 'Correcao Teclado Tecla "?" (ABNT2) (Requer Admin)'
         Arquivo      = "correcao_teclado.ps1"
         RequerAdmin  = $false
@@ -56,19 +61,20 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id           = '6'
+        Categoria    = "Perifericos e Interface"
         Nome         = "Correcao de Quadrados / Fontes no Login (Requer Admin)"
         Arquivo      = "Fix-LoginQuadrados.ps1"
         RequerAdmin  = $true
         Descricao    = "Corrige falhas visuais de caracteres/fontes na tela de logon"
     }
-    # Exemplo para futuros modulos:
-    # [PSCustomObject]@{
-    #     Id           = '7'
-    #     Nome         = "Coleta de Inventario e Diagnostico"
-    #     Arquivo      = "inventario.ps1"
-    #     RequerAdmin  = $false
-    #     Descricao    = "Coleta hardware, BIOS, versao do Windows e status de rede"
-    # }
+    [PSCustomObject]@{
+        Id           = '7'
+        Categoria    = "Intune e Seguranca (BitLocker)"
+        Nome         = "Intune - Forçar Sync BitLocker"
+        Arquivo      = "intune_sync_bitlocker.ps1"
+        RequerAdmin  = $true
+        Descricao    = "Forca sincronizacao MDM/Intune e escrow/status das chaves do BitLocker"
+    }
 )
 
 # ==============================================================================
@@ -166,7 +172,14 @@ function Show-ForeseaMenu {
         [PSCustomObject[]]$Modulos
     )
 
+    $CategoriasVistas = New-Object System.Collections.Generic.HashSet[string]
+
     foreach ($Modulo in $Modulos) {
+        $CatAtual = if ([string]::IsNullOrWhiteSpace($Modulo.Categoria)) { "Geral" } else { $Modulo.Categoria }
+        if ($CategoriasVistas.Add($CatAtual)) {
+            Write-Host (" -- {0} --" -f $CatAtual) -ForegroundColor Cyan
+        }
+
         $TagContexto = if ($Modulo.RequerAdmin) { "[Requer Admin]" } else { "[Padrao/Admin]" }
         $CorContexto = if ($Modulo.RequerAdmin) { "Yellow" } else { "DarkGray" }
 
