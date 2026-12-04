@@ -148,8 +148,8 @@ function Invoke-ForeseaModule {
         return
     }
 
-    $LocalPath = Get-ForeseaModuleLocalPath -ScriptName$Modulo.Arquivo
-    if (-not [string]::IsNullOrWhiteSpace($LocalPath) -and (Test-Path -LiteralPath$LocalPath)) {
+    $LocalPath = Get-ForeseaModuleLocalPath -ScriptName $Modulo.Arquivo
+    if (-not [string]::IsNullOrWhiteSpace($LocalPath) -and (Test-Path -LiteralPath $LocalPath)) {
         Show-ForeseaExecutionBanner -Modulo $Modulo -ModoOrigem "LOCAL" -DetalheOrigem $LocalPath
         & $LocalPath
         return
@@ -158,8 +158,96 @@ function Invoke-ForeseaModule {
     $RemoteUrl = "$BaseRepoUrl/$($Modulo.Arquivo)"
     try {
         Show-ForeseaExecutionBanner -Modulo $Modulo -ModoOrigem "REMOTO" -DetalheOrigem $RemoteUrl
-        $Code = Invoke-RestMethod -Uri$RemoteUrl -Method Get -ErrorAction Stop
+        $Code = Invoke-RestMethod -Uri $RemoteUrl -Method Get -ErrorAction Stop
         if ([string]::IsNullOrWhiteSpace($Code)) {
             throw "O conteudo retornado para '$($Modulo.Arquivo)' esta vazio."
         }
-        Invoke-
+        $ScriptBlock = [scriptblock]::Create($Code)
+        & $ScriptBlock
+    }
+    catch {
+        Write-Host "`n[ERRO] Falha ao carregar '$($Modulo.Arquivo)': $($_.Exception.Message)" -ForegroundColor Red
+        Read-Host "`nPressione ENTER para retornar ao menu"
+    }
+}
+
+# ==============================================================================
+# 3. RENDERIZACAO DO PAINEL E LOOP PRINCIPAL
+# ==============================================================================
+function Show-ForeseaHeader {
+    param(
+        [Parameter(Mandatory = $true)]
+        [bool]$IsAdmin
+    )
+
+    $SessaoLabel = if ($IsAdmin) { "ADMINISTRADOR (ELEVADO)" } else { "USUARIO PADRAO" }
+    $SessaoCor   = if ($IsAdmin) { "Green" } else { "Yellow" }
+    $BaseDir     = Get-ForeseaBaseDirectory
+    $OrigemLabel = if (-not [string]::IsNullOrWhiteSpace($BaseDir)) { "Repositorio Local" } else { "Remoto (Memoria)" }
+    $UsuarioFmt  = if ([string]::IsNullOrWhiteSpace($env:USERDOMAIN)) { $env:USERNAME } else { "$($env:USERDOMAIN)\$($env:USERNAME)" }
+
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host "          FORESEA TECNOLOGIA  |  FIELD SERVICE N2 - CONSOLE OPERACIONAL         " -ForegroundColor White
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host ("  Estacao : {0,-24} Usuario : {1}" -f $env:COMPUTERNAME, $UsuarioFmt) -ForegroundColor Gray
+    Write-Host -NoNewline "  Sessao  : " -ForegroundColor Gray
+    Write-Host -NoNewline ("{0,-24} " -f $SessaoLabel) -ForegroundColor $SessaoCor
+    Write-Host ("Modo    : {0}" -f $OrigemLabel) -ForegroundColor Gray
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host ("  {0,-4} {1,-55} {2}" -f "ID", "SERVICO / MODULO", "PERMISSAO") -ForegroundColor Cyan
+    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkCyan
+}
+
+function Show-ForeseaMenu {
+    param(
+        [Parameter(Mandatory = $true)]
+        [PSCustomObject[]]$Modulos
+    )
+
+    $CategoriasVistas = New-Object System.Collections.Generic.HashSet[string]
+
+    foreach ($Modulo in $Modulos) {
+        $CatAtual = if ([string]::IsNullOrWhiteSpace($Modulo.Categoria)) { "GERAL" } else { $Modulo.Categoria }
+        if ($CategoriasVistas.Add($CatAtual)) {
+            Write-Host ""
+            Write-Host ("  [{0}]" -f $CatAtual) -ForegroundColor Cyan
+        }
+
+        $TagPermissao = if ($Modulo.RequerAdmin) { "[ADMIN]" } else { "[PADRAO/ADMIN]" }
+        $CorPermissao = if ($Modulo.RequerAdmin) { "Yellow" } else { "DarkGray" }
+        $NomeTruncado = if ($Modulo.Nome.Length -gt 55) { $Modulo.Nome.Substring(0, 52) + "..." } else { $Modulo.Nome }
+
+        Write-Host -NoNewline ("   {0,-4} {1,-55} " -f "[$($Modulo.Id)]", $NomeTruncado) -ForegroundColor White
+        Write-Host $TagPermissao -ForegroundColor $CorPermissao
+    }
+
+    Write-Host ""
+    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkCyan
+    Write-Host ("   {0,-4} {1}" -f "[0]", "Sair do console Field Service N2") -ForegroundColor Yellow
+    Write-Host "================================================================================" -ForegroundColor Cyan
+}
+
+do {
+    Clear-Host
+    $IsAdmin = Test-ForeseaIsAdmin
+
+    Show-ForeseaHeader -IsAdmin $IsAdmin
+    Show-ForeseaMenu   -Modulos $ModulosForesea
+
+    $Opcao = (Read-Host "`nSelecione o ID do servico").Trim()
+
+    if ($Opcao -eq '0') {
+        Write-Host "`nEncerrando console Field Service N2..." -ForegroundColor Cyan
+        break
+    }
+
+    $ModuloSelecionado = $ModulosForesea | Where-Object { $_.Id -eq $Opcao } | Select-Object -First 1
+
+    if ($null -ne $ModuloSelecionado) {
+        Invoke-ForeseaModule -Modulo $ModuloSelecionado -IsAdmin $IsAdmin
+    }
+    else {
+        Write-Host "`n[AVISO] Opcao '$Opcao' invalida. Digite um ID de 1 a $($ModulosForesea.Count) ou 0 para sair." -ForegroundColor Red
+        Start-Sleep -Seconds 1
+    }
+} while ($true)
