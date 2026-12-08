@@ -53,6 +53,14 @@ $ModulosForesea = @(
     }
     [PSCustomObject]@{
         Id          = '5'
+        Categoria   = "MANUTENCAO E DESEMPENHO"
+        Nome        = "Otimização OneDrive (Admin)"
+        Arquivo     = "Otimizar-OneDrive.ps1"
+        RequerAdmin = $true
+        Descricao   = "Otimizacao e manutencao da sincronizacao e cache do OneDrive"
+    }
+    [PSCustomObject]@{
+        Id          = '6'
         Categoria   = "PERIFERICOS E INTERFACE"
         Nome        = 'Lenovo T14 - Correcao Teclado Tecla "?" (ABNT2) (Admin)'
         Arquivo     = "correcao_teclado.ps1"
@@ -60,7 +68,7 @@ $ModulosForesea = @(
         Descricao   = "Forca layout ABNT2 (0416:00010416) e orienta padrao Lenovo"
     }
     [PSCustomObject]@{
-        Id          = '6'
+        Id          = '7'
         Categoria   = "Visual | Letras Descaracterizadas (Web)"
         Nome        = "Correcao de Quadrados / Fontes no Login (Admin)"
         Arquivo     = "Fix-LoginQuadrados.ps1"
@@ -68,7 +76,7 @@ $ModulosForesea = @(
         Descricao   = "Corrige falhas visuais de caracteres/fontes na tela de logon"
     }
     [PSCustomObject]@{
-        Id          = '7'
+        Id          = '8'
         Categoria   = "INTUNE E SEGURANCA (BITLOCKER)"
         Nome        = "Intune - Forçar Sync BitLocker"
         Arquivo     = "intune_sync_bitlocker.ps1"
