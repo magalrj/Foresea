@@ -91,6 +91,14 @@ $ModulosForesea = @(
         RequerAdmin = $true
         Descricao   = "Exporta certificados instalados na estacao/usuario"
     }
+    [PSCustomObject]@{
+        Id          = '10'
+        Categoria   = "IMPORTADORES"
+        Nome        = "Importador de Certificados (Admin)"
+        Arquivo     = "Importar-Certificados.ps1"
+        RequerAdmin = $true
+        Descricao   = "Importa certificados para os repositorios da estacao/usuario"
+    }
 )
 
 # ==============================================================================
