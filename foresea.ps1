@@ -83,6 +83,14 @@ $ModulosForesea = @(
         RequerAdmin = $true
         Descricao   = "Forca sincronizacao MDM/Intune e escrow/status das chaves do BitLocker"
     }
+    [PSCustomObject]@{
+        Id          = '9'
+        Categoria   = "EXPORTADORES"
+        Nome        = "Exportador de Certificados (Admin)"
+        Arquivo     = "Exportar-Certificados.ps1"
+        RequerAdmin = $true
+        Descricao   = "Exporta certificados instalados na estacao/usuario"
+    }
 )
 
 # ==============================================================================
