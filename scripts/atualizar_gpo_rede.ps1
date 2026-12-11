@@ -52,11 +52,17 @@ function Invoke-ForeseaEtapaConfirmada {
         Write-Host "Deseja executar este comando agora?" -ForegroundColor White
         Write-Host "  [S] Sim - Executar este comando" -ForegroundColor Green
         Write-Host "  [N] Não - Não executar este comando" -ForegroundColor Yellow
-        $Escolha = (Read-Host "Digite S ou N").Trim().ToUpper()
+        $Entrada = Read-Host "Digite S ou N"
+        $Escolha = if ($null -ne $Entrada) { $Entrada.Trim().ToUpper() } else { "" }
 
         if ($Escolha -eq 'S' -or $Escolha -eq 'SIM') {
             Write-Host "  -> Técnico: executando comando..." -ForegroundColor Cyan
-            & $Acao
+            try {
+                & $Acao
+            }
+            catch {
+                Write-Warning "Falha durante a execução da etapa: $($_.Exception.Message)"
+            }
             return $true
         }
         elseif ($Escolha -eq 'N' -or $Escolha -eq 'NAO' -or $Escolha -eq 'NÃO') {
@@ -107,7 +113,13 @@ $Executou2 = Invoke-ForeseaEtapaConfirmada `
     -ComandoExibido "gpupdate.exe /force" `
     -DescricaoExecucao "Força a reaplicação completa das diretivas de grupo (GPO) de computador e usuário na estação." `
     -Acao {
-        & gpupdate.exe /force
+        $gpCmd = Get-Command -Name "gpupdate.exe" -ErrorAction SilentlyContinue
+        if ($null -ne $gpCmd) {
+            & $gpCmd.Source /force
+        }
+        else {
+            Write-Warning "Executável gpupdate.exe não encontrado no sistema."
+        }
     }
 
 # ==============================================================================
@@ -118,8 +130,13 @@ $Executou3 = Invoke-ForeseaEtapaConfirmada `
     -ComandoExibido "Clear-DnsClientCache" `
     -DescricaoExecucao "Limpa o cache local de resolução DNS da estação para descartar registros antigos após alterações de GPO ou rede." `
     -Acao {
-        Clear-DnsClientCache -ErrorAction SilentlyContinue
-        Write-Host "  -> Cache DNS limpo." -ForegroundColor Green
+        if (Get-Command -Name "Clear-DnsClientCache" -ErrorAction SilentlyContinue) {
+            Clear-DnsClientCache -ErrorAction SilentlyContinue
+            Write-Host "  -> Cache DNS limpo." -ForegroundColor Green
+        }
+        else {
+            Write-Warning "Comando Clear-DnsClientCache não disponível nesta versão do PowerShell."
+        }
     }
 
 # ==============================================================================
@@ -130,8 +147,14 @@ $Executou4 = Invoke-ForeseaEtapaConfirmada `
     -ComandoExibido "ipconfig.exe /registerdns" `
     -DescricaoExecucao "Solicita o registro dinâmico do nome e endereço IP da estação no servidor DNS da rede." `
     -Acao {
-        & ipconfig.exe /registerdns | Out-Null
-        Write-Host "  -> Registro DNS disparado." -ForegroundColor Green
+        $ipCmd = Get-Command -Name "ipconfig.exe" -ErrorAction SilentlyContinue
+        if ($null -ne $ipCmd) {
+            & $ipCmd.Source /registerdns | Out-Null
+            Write-Host "  -> Registro DNS disparado." -ForegroundColor Green
+        }
+        else {
+            Write-Warning "Executável ipconfig.exe não encontrado no sistema."
+        }
     }
 
 # ==============================================================================
@@ -147,8 +170,14 @@ $Executou5 = Invoke-ForeseaEtapaConfirmada `
             if ($wuService.Status -ne 'Running') {
                 Start-Service -Name "wuauserv" -ErrorAction SilentlyContinue
             }
-            & UsoClient.exe ScanDownload | Out-Null
-            Write-Host "  -> Verificação de atualizações disparada via UsoClient." -ForegroundColor Green
+            $usoCmd = Get-Command -Name "UsoClient.exe" -ErrorAction SilentlyContinue
+            if ($null -ne $usoCmd) {
+                & $usoCmd.Source ScanDownload | Out-Null
+                Write-Host "  -> Verificação de atualizações disparada via UsoClient." -ForegroundColor Green
+            }
+            else {
+                Write-Warning "UsoClient.exe não encontrado nesta estação."
+            }
         }
         else {
             Write-Warning "Serviço Windows Update (wuauserv) não encontrado nesta estação."
@@ -173,7 +202,8 @@ do {
     Write-Host "Deseja concluir todas as execuções?" -ForegroundColor Cyan
     Write-Host "  [S] Sim - Concluir todas as execuções" -ForegroundColor Green
     Write-Host "  [N] Não - Não concluir as execuções e retornar ao menu principal" -ForegroundColor Yellow
-    $Confirmacao = (Read-Host "Digite S ou N").Trim().ToUpper()
+    $EntradaFim = Read-Host "Digite S ou N"
+    $Confirmacao = if ($null -ne $EntradaFim) { $EntradaFim.Trim().ToUpper() } else { "" }
 
     if ($Confirmacao -eq 'S' -or $Confirmacao -eq 'SIM') {
         Write-Host ""
