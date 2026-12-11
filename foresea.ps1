@@ -1,277 +1,130 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Console Corporativo Field Service N2 - foresea.ps1
+    Console Principal de Suporte TI Foresea N2 - foresea.ps1
 .DESCRIPTION
-    Console interativo de suporte Field Service N2 (Foresea) para execucao
-    padronizada de modulos de diagnostico, correcao e configuracao de estacoes,
-    com suporte a execucao local e remota (GitHub / Azure Repos) e catalogo
-    categorizado e escalavel de servicos.
+    O QUE ESTE CODIGO FAZ:
+    1. Exibe o menu interativo da suite Foresea organizado por categorias e
+       modulos (localmente ou via repositorio magalrj/Foresea no GitHub).
+    2. Valida privilegios de Administrador para os modulos marcados com (Admin)
+       e executa o modulo escolhido exibindo sua finalidade.
+    3. Permite sair ou retornar ao menu com seguranca apos cada execucao.
+
+    O QUE ESTE CODIGO NAO FAZ:
+    1. Nao altera politicas de GPO no Active Directory nem modifica regras de
+       rede/firewall corporativas no servidor.
+    2. Nao substitui permissao administrativa local quando uma operacao exige
+       elevacao de privilegio.
 #>
 
 $ErrorActionPreference = 'Continue'
-$ProgressPreference    = 'SilentlyContinue'
 
-# ==============================================================================
-# 1. CONFIGURACAO DO REPOSITORIO E CATALOGO DE MODULOS
-# ==============================================================================
-# Ajuste $BaseRepoUrl para o endpoint RAW do Azure Repos quando concluir a migracao
-$BaseRepoUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
+$RepoBaseUrl = "https://raw.githubusercontent.com/magalrj/Foresea/main/scripts"
+$LocalBaseDir = Join-Path -Path $PSScriptRoot -ChildPath "scripts"
 
-$ModulosForesea = @(
-    [PSCustomObject]@{
-        Id          = '1'
-        Categoria   = "ACESSO EXTERNO"
-        Nome        = "Instalação da AVD"
-        Arquivo     = "avd.ps1"
-        RequerAdmin = $false
-        Descricao   = "Configuracao de acesso e atalhos para ambiente virtual / RemoteApp"
-    }
-    [PSCustomObject]@{
-        Id          = '2'
-        Categoria   = "REDE E CONECTIVIDADE"
-        Nome        = "Reparo de Rede Wi-Fi (Admin)"
-        Arquivo     = "reparo_rede.ps1"
-        RequerAdmin = $true
-        Descricao   = "Diagnostico de adaptadores/DNS, reset de pilha e ajuste LSA"
-    }
-    [PSCustomObject]@{
-        Id          = '3'
-        Categoria   = "MANUTENCAO E DESEMPENHO"
-        Nome        = "Limpeza de Temporarios e Cache"
-        Arquivo     = "limpeza.ps1"
-        RequerAdmin = $false
-        Descricao   = "Limpeza de perfil, navegadores/Teams e pastas do sistema (se Admin)"
-    }
-    [PSCustomObject]@{
-        Id          = '4'
-        Categoria   = "MANUTENCAO E DESEMPENHO"
-        Nome        = "Ajuste de Desempenho e Energia (Admin)"
-        Arquivo     = "desempenho.ps1"
-        RequerAdmin = $false
-        Descricao   = "Otimizacao de plano de energia e ajustes de desempenho da estacao"
-    }
-    [PSCustomObject]@{
-        Id          = '5'
-        Categoria   = "MANUTENCAO E DESEMPENHO"
-        Nome        = "Otimização OneDrive (Admin)"
-        Arquivo     = "Otimizar-OneDrive.ps1"
-        RequerAdmin = $true
-        Descricao   = "Otimizacao e manutencao da sincronizacao e cache do OneDrive"
-    }
-    [PSCustomObject]@{
-        Id          = '6'
-        Categoria   = "PERIFERICOS E INTERFACE"
-        Nome        = 'Lenovo T14 - Correcao Teclado Tecla "?" (ABNT2) (Admin)'
-        Arquivo     = "correcao_teclado.ps1"
-        RequerAdmin = $false
-        Descricao   = "Forca layout ABNT2 (0416:00010416) e orienta padrao Lenovo"
-    }
-    [PSCustomObject]@{
-        Id          = '7'
-        Categoria   = "Visual | Letras Descaracterizadas (Web)"
-        Nome        = "Correcao de Quadrados / Fontes no Login (Admin)"
-        Arquivo     = "Fix-LoginQuadrados.ps1"
-        RequerAdmin = $true
-        Descricao   = "Corrige falhas visuais de caracteres/fontes na tela de logon"
-    }
-    [PSCustomObject]@{
-        Id          = '8'
-        Categoria   = "INTUNE E SEGURANCA (BITLOCKER)"
-        Nome        = "Intune - Forçar Sync BitLocker"
-        Arquivo     = "intune_sync_bitlocker.ps1"
-        RequerAdmin = $true
-        Descricao   = "Forca sincronizacao MDM/Intune e escrow/status das chaves do BitLocker"
-    }
-    [PSCustomObject]@{
-        Id          = '9'
-        Categoria   = "EXPORTADORES"
-        Nome        = "Exportador de Certificados (Admin)"
-        Arquivo     = "Exportar-Certificados.ps1"
-        RequerAdmin = $true
-        Descricao   = "Exporta certificados instalados na estacao/usuario"
-    }
-    [PSCustomObject]@{
-        Id          = '10'
-        Categoria   = "IMPORTADORES"
-        Nome        = "Importador de Certificados (Admin)"
-        Arquivo     = "Importar-Certificados.ps1"
-        RequerAdmin = $true
-        Descricao   = "Importa certificados para os repositorios da estacao/usuario"
-    }
-)
-
-# ==============================================================================
-# 2. FUNCOES DE SESSAO, CAMINHO E EXECUCAO DE MODULOS
-# ==============================================================================
 function Test-ForeseaIsAdmin {
-    $Identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $Principal = New-Object Security.Principal.WindowsPrincipal($Identity)
     return $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Get-ForeseaBaseDirectory {
-    if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
-        return $PSScriptRoot
-    }
-    if (-not [string]::IsNullOrWhiteSpace($PSCommandPath)) {
-        return (Split-Path -Parent -Path $PSCommandPath)
-    }
-    return $null
-}
-
-function Get-ForeseaModuleLocalPath {
+function Invoke-ForeseaModulo {
     param(
-        [Parameter(Mandatory = $true)]
-        [string]$ScriptName
+        [Parameter(Mandatory = $true)][string]$Id,
+        [Parameter(Mandatory = $true)][string]$Nome,
+        [Parameter(Mandatory = $true)][string]$Categoria,
+        [Parameter(Mandatory = $true)][string]$Arquivo,
+        [Parameter(Mandatory = $true)][string]$Descricao,
+        [Parameter(Mandatory = $true)][bool]$RequerAdmin
     )
 
-    $BaseDir = Get-ForeseaBaseDirectory
-    if ([string]::IsNullOrWhiteSpace($BaseDir)) {
-        return $null
-    }
+    Clear-Host
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host " EXECUTANDO : $Nome" -ForegroundColor White
+    Write-Host " CATEGORIA  : $Categoria | MODULO: $Arquivo" -ForegroundColor Gray
+    Write-Host " DESCRICAO  : $Descricao" -ForegroundColor DarkGray
+    Write-Host "================================================================================" -ForegroundColor Cyan
 
-    return [System.IO.Path]::Combine($BaseDir, "scripts", $ScriptName)
-}
-
-function Show-ForeseaExecutionBanner {
-    param(
-        [Parameter(Mandatory = $true)]
-        [PSCustomObject]$Modulo,
-        [Parameter(Mandatory = $true)]
-        [string]$ModoOrigem,
-        [Parameter(Mandatory = $true)]
-        [string]$DetalheOrigem
-    )
-
-    Write-Host ""
-    Write-Host "================================================================================" -ForegroundColor DarkCyan
-    Write-Host (" EXECUTANDO : {0}" -f $Modulo.Nome) -ForegroundColor White
-    Write-Host (" CATEGORIA  : {0}  |  MODULO: {1}" -f $Modulo.Categoria, $Modulo.Arquivo) -ForegroundColor Gray
-    Write-Host (" ORIGEM     : [{0}] {1}" -f $ModoOrigem, $DetalheOrigem) -ForegroundColor Cyan
-    Write-Host "================================================================================" -ForegroundColor DarkCyan
-}
-
-function Invoke-ForeseaModule {
-    param(
-        [Parameter(Mandatory = $true)]
-        [PSCustomObject]$Modulo,
-        [Parameter(Mandatory = $true)]
-        [bool]$IsAdmin
-    )
-
-    if ($Modulo.RequerAdmin -and -not $IsAdmin) {
-        Write-Host ""
-        Write-Host "================================================================================" -ForegroundColor Yellow
-        Write-Host "  ACESSO RESTRITO - ELEVACA0 NECESSARIA" -ForegroundColor Yellow
-        Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkYellow
-        Write-Host ("  O modulo '{0}' exige sessao executada como ADMINISTRADOR." -f $Modulo.Nome) -ForegroundColor White
-        Write-Host "  Abra o PowerShell como Administrador e execute o painel novamente." -ForegroundColor Gray
-        Write-Host "================================================================================" -ForegroundColor Yellow
-        Read-Host "`nPressione ENTER para retornar ao menu"
+    if ($RequerAdmin -and -not (Test-ForeseaIsAdmin)) {
+        Write-Warning "Este modulo exige sessao do PowerShell executada como Administrador."
+        Read-Host "`nPressione ENTER para voltar ao menu principal"
         return
     }
 
-    $LocalPath = Get-ForeseaModuleLocalPath -ScriptName $Modulo.Arquivo
-    if (-not [string]::IsNullOrWhiteSpace($LocalPath) -and (Test-Path -LiteralPath $LocalPath)) {
-        Show-ForeseaExecutionBanner -Modulo $Modulo -ModoOrigem "LOCAL" -DetalheOrigem $LocalPath
-        & $LocalPath
-        return
-    }
+    $CaminhoLocal = Join-Path -Path $LocalBaseDir -ChildPath $Arquivo
+    $UrlRemota    = "$RepoBaseUrl/$Arquivo"
 
-    $RemoteUrl = "$BaseRepoUrl/$($Modulo.Arquivo)"
     try {
-        Show-ForeseaExecutionBanner -Modulo $Modulo -ModoOrigem "REMOTO" -DetalheOrigem $RemoteUrl
-        $Code = Invoke-RestMethod -Uri $RemoteUrl -Method Get -ErrorAction Stop
-        if ([string]::IsNullOrWhiteSpace($Code)) {
-            throw "O conteudo retornado para '$($Modulo.Arquivo)' esta vazio."
+        if (Test-Path -LiteralPath $CaminhoLocal) {
+            Write-Host " ORIGEM     : [LOCAL] $CaminhoLocal`n" -ForegroundColor Green
+            & $CaminhoLocal
         }
-        $ScriptBlock = [scriptblock]::Create($Code)
-        & $ScriptBlock
+        else {
+            Write-Host " ORIGEM     : [REMOTO] $UrlRemota`n" -ForegroundColor Yellow
+            $ScriptRemoto = Invoke-RestMethod -Uri $UrlRemota -UseBasicParsing -ErrorAction Stop
+            $BlocoScript  = [scriptblock]::Create($ScriptRemoto)
+            & $BlocoScript
+        }
     }
     catch {
-        Write-Host "`n[ERRO] Falha ao carregar '$($Modulo.Arquivo)': $($_.Exception.Message)" -ForegroundColor Red
-        Read-Host "`nPressione ENTER para retornar ao menu"
-    }
-}
-
-# ==============================================================================
-# 3. RENDERIZACAO DO PAINEL E LOOP PRINCIPAL
-# ==============================================================================
-function Show-ForeseaHeader {
-    param(
-        [Parameter(Mandatory = $true)]
-        [bool]$IsAdmin
-    )
-
-    $SessaoLabel = if ($IsAdmin) { "ADMINISTRADOR (ELEVADO)" } else { "USUARIO PADRAO" }
-    $SessaoCor   = if ($IsAdmin) { "Green" } else { "Yellow" }
-    $BaseDir     = Get-ForeseaBaseDirectory
-    $OrigemLabel = if (-not [string]::IsNullOrWhiteSpace($BaseDir)) { "Repositorio Local" } else { "Remoto (Memoria)" }
-    $UsuarioFmt  = if ([string]::IsNullOrWhiteSpace($env:USERDOMAIN)) { $env:USERNAME } else { "$($env:USERDOMAIN)\$($env:USERNAME)" }
-
-    Write-Host "================================================================================" -ForegroundColor Cyan
-    Write-Host "          FORESEA TECNOLOGIA  |  FIELD SERVICE N2 - CONSOLE OPERACIONAL         " -ForegroundColor White
-    Write-Host "================================================================================" -ForegroundColor Cyan
-    Write-Host ("  Estacao : {0,-24} Usuario : {1}" -f $env:COMPUTERNAME, $UsuarioFmt) -ForegroundColor Gray
-    Write-Host -NoNewline "  Sessao  : " -ForegroundColor Gray
-    Write-Host -NoNewline ("{0,-24} " -f $SessaoLabel) -ForegroundColor $SessaoCor
-    Write-Host ("Modo    : {0}" -f $OrigemLabel) -ForegroundColor Gray
-    Write-Host "================================================================================" -ForegroundColor Cyan
-    Write-Host ("  {0,-4} {1,-55} {2}" -f "ID", "SERVICO / MODULO", "PERMISSAO") -ForegroundColor Cyan
-    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkCyan
-}
-
-function Show-ForeseaMenu {
-    param(
-        [Parameter(Mandatory = $true)]
-        [PSCustomObject[]]$Modulos
-    )
-
-    $CategoriasVistas = New-Object System.Collections.Generic.HashSet[string]
-
-    foreach ($Modulo in $Modulos) {
-        $CatAtual = if ([string]::IsNullOrWhiteSpace($Modulo.Categoria)) { "GERAL" } else { $Modulo.Categoria }
-        if ($CategoriasVistas.Add($CatAtual)) {
-            Write-Host ""
-            Write-Host ("  [{0}]" -f $CatAtual) -ForegroundColor Cyan
-        }
-
-        $TagPermissao = if ($Modulo.RequerAdmin) { "[ADMIN]" } else { "[PADRAO/ADMIN]" }
-        $CorPermissao = if ($Modulo.RequerAdmin) { "Yellow" } else { "DarkGray" }
-        $NomeTruncado = if ($Modulo.Nome.Length -gt 55) { $Modulo.Nome.Substring(0, 52) + "..." } else { $Modulo.Nome }
-
-        Write-Host -NoNewline ("   {0,-4} {1,-55} " -f "[$($Modulo.Id)]", $NomeTruncado) -ForegroundColor White
-        Write-Host $TagPermissao -ForegroundColor $CorPermissao
+        Write-Host ""
+        Write-Host "[ERRO] Falha ao carregar '$Arquivo': $($_.Exception.Message)" -ForegroundColor Red
     }
 
-    Write-Host ""
-    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkCyan
-    Write-Host ("   {0,-4} {1}" -f "[0]", "Sair do console Field Service N2") -ForegroundColor Yellow
-    Write-Host "================================================================================" -ForegroundColor Cyan
+    Read-Host "`nPressione ENTER para retornar ao menu principal"
 }
+
+$Modulos = @(
+    @{ Id = "1";  Nome = "Acesso Externo (Admin)";              Categoria = "ACESSO EXTERNO";   Arquivo = "acesso_externo.ps1";          Descricao = "Verifica e prepara recursos e servicos de acesso remoto/externo na estacao.";                 RequerAdmin = $true  }
+    @{ Id = "2";  Nome = "Diagnostico e Rede (Admin)";         Categoria = "REDE";             Arquivo = "rede_diagnostico.ps1";        Descricao = "Diagnostica conectividade, DNS, IP e rotas de rede da estacao.";                             RequerAdmin = $true  }
+    @{ Id = "3";  Nome = "Otimizacao OneDrive (Admin)";        Categoria = "MANUTENCAO";       Arquivo = "Otimizar-OneDrive.ps1";       Descricao = "Analisa status de arquivos do OneDrive, exibe progresso e permite limpeza confirmada.";        RequerAdmin = $true  }
+    @{ Id = "4";  Nome = "Manutencao da Estacao (Admin)";      Categoria = "MANUTENCAO";       Arquivo = "manutencao_estacao.ps1";      Descricao = "Executa rotinas de limpeza e verificacao de saude operacional do Windows.";                   RequerAdmin = $true  }
+    @{ Id = "5";  Nome = "Perifericos e Conferencia";          Categoria = "PERIFERICOS";      Arquivo = "perifericos_conferencia.ps1"; Descricao = "Verifica dispositivos de audio, video e perifericos conectados na estacao.";                   RequerAdmin = $false }
+    @{ Id = "6";  Nome = "Ajustes Visuais e Sessao";           Categoria = "VISUAL";           Arquivo = "ajustes_visuais.ps1";         Descricao = "Aplica ou consulta ajustes visuais e de exibicao da interface do Windows.";                   RequerAdmin = $false }
+    @{ Id = "7";  Nome = "Intune Sync e BitLocker (Admin)";    Categoria = "SYNC DE SERVIÇOS"; Arquivo = "intune_sync_bitlocker.ps1";   Descricao = "Reinicia o servico IME, envia escrow da chave BitLocker e dispara sincronizacao MDM.";          RequerAdmin = $true  }
+    @{ Id = "8";  Nome = "Sync GPO & REDE (Admin)";            Categoria = "SYNC DE SERVIÇOS"; Arquivo = "atualizar_gpo_rede.ps1";      Descricao = "Verifica edicao/versao do Windows, forca gpupdate /force, atualiza DNS e dispara Windows Update."; RequerAdmin = $true }
+    @{ Id = "9";  Nome = "Exportadores de Certificados (Admin)"; Categoria = "EXPORTADORES";   Arquivo = "exportar_certificados.ps1";   Descricao = "Exporta certificados da estacao para backup ou migracao padronizada.";                        RequerAdmin = $true  }
+    @{ Id = "10"; Nome = "Importadores de Certificados (Admin)"; Categoria = "IMPORTADORES";   Arquivo = "importar_certificados.ps1";   Descricao = "Importa certificados nos repositorios correspondentes da estacao.";                            RequerAdmin = $true  }
+)
 
 do {
     Clear-Host
-    $IsAdmin = Test-ForeseaIsAdmin
+    $StatusAdmin = if (Test-ForeseaIsAdmin) { "ADMINISTRADOR" } else { "USUARIO PADRAO" }
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host "                SUITE DE SUPORTE TI FORESEA N2 - MENU PRINCIPAL                 " -ForegroundColor White
+    Write-Host " Estacao: $env:COMPUTERNAME | Usuario: $env:USERNAME | Modo: $StatusAdmin" -ForegroundColor Gray
+    Write-Host "================================================================================" -ForegroundColor Cyan
+    Write-Host " O que faz: executa os 10 modulos da suite por categoria (local ou GitHub)." -ForegroundColor Gray
+    Write-Host " O que nao faz: nao altera GPOs no servidor AD nem concede privilégio Admin sozinho." -ForegroundColor DarkGray
+    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor Cyan
 
-    Show-ForeseaHeader -IsAdmin $IsAdmin
-    Show-ForeseaMenu   -Modulos $ModulosForesea
+    foreach ($m in $Modulos) {
+        Write-Host (" [{0,2}] {1,-38} | {2}" -f $m.Id, $m.Nome, $m.Categoria) -ForegroundColor White
+    }
 
-    $Opcao = (Read-Host "`nSelecione o ID do servico").Trim()
+    Write-Host "--------------------------------------------------------------------------------" -ForegroundColor Cyan
+    Write-Host " [ 0] Sair do menu" -ForegroundColor Yellow
+    Write-Host ""
 
-    if ($Opcao -eq '0') {
-        Write-Host "`nEncerrando console Field Service N2..." -ForegroundColor Cyan
+    $Opcao = (Read-Host "Escolha o numero do modulo desejado").Trim()
+
+    if ($Opcao -eq "0") {
+        Write-Host "`nEncerrando o console Foresea. Ate logo!" -ForegroundColor Green
         break
     }
 
-    $ModuloSelecionado = $ModulosForesea | Where-Object { $_.Id -eq $Opcao } | Select-Object -First 1
-
-    if ($null -ne $ModuloSelecionado) {
-        Invoke-ForeseaModule -Modulo $ModuloSelecionado -IsAdmin $IsAdmin
+    $Selecionado = $Modulos | Where-Object { $_.Id -eq $Opcao } | Select-Object -First 1
+    if ($null -ne $Selecionado) {
+        Invoke-ForeseaModulo `
+            -Id $Selecionado.Id `
+            -Nome $Selecionado.Nome `
+            -Categoria $Selecionado.Categoria `
+            -Arquivo $Selecionado.Arquivo `
+            -Descricao $Selecionado.Descricao `
+            -RequerAdmin $Selecionado.RequerAdmin
     }
     else {
-        Write-Host "`n[AVISO] Opcao '$Opcao' invalida. Digite um ID de 1 a $($ModulosForesea.Count) ou 0 para sair." -ForegroundColor Red
+        Write-Warning "Opcao '$Opcao' invalida. Selecione um numero de 0 a 10."
         Start-Sleep -Seconds 1
     }
 } while ($true)
